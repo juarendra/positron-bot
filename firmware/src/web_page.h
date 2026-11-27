@@ -1,0 +1,127 @@
+#pragma once
+
+#include <Arduino.h>
+
+static const char SETTINGS_HTML[] PROGMEM = R"HTML(
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DeskBot / Setup</title>
+  <style>
+    :root{color-scheme:dark;--bg:#09111c;--panel:#101d2b;--panel2:#142638;--ink:#eaf4ff;--muted:#8ca4b8;--line:#27445a;--cyan:#52e1d0;--amber:#f7bd55;--red:#ff7777}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    body:before{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 49.8%,rgba(82,225,208,.035) 50%,transparent 50.2%),linear-gradient(0deg,transparent 49.8%,rgba(82,225,208,.035) 50%,transparent 50.2%);background-size:32px 32px}
+    .wrap{max-width:860px;margin:0 auto;padding:28px 18px 42px;position:relative}
+    header{display:flex;justify-content:space-between;gap:20px;align-items:end;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:18px}
+    h1{font:700 clamp(28px,6vw,52px)/.95 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:-.08em;margin:0}
+    .eyebrow{color:var(--cyan);font:11px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.12em;margin-bottom:9px}
+    .tag{color:var(--amber);font:12px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:right}
+    .intro{max-width:620px;color:var(--muted);margin:0 0 22px}
+    .status{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:18px}
+    .readout{background:var(--panel);padding:13px 14px;min-height:70px}
+    .readout small{display:block;color:var(--muted);font:11px ui-monospace,SFMono-Regular,Consolas,monospace;margin-bottom:5px}
+    .readout strong{font:16px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--cyan);word-break:break-word}
+    form{display:grid;gap:14px}
+    fieldset{border:1px solid var(--line);background:rgba(16,29,43,.92);margin:0;padding:17px}
+    legend{padding:0 8px;color:var(--amber);font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 15px}
+    label{display:grid;gap:6px;color:var(--muted);font-size:13px}
+    input,select{width:100%;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:10px 11px;border-radius:2px;font:14px ui-monospace,SFMono-Regular,Consolas,monospace;outline:none}
+    input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(82,225,208,.16)}
+    .checkgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .check{display:flex;align-items:center;gap:9px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);padding:11px}
+    .check input{width:auto;accent-color:var(--cyan)}
+    .hint{color:var(--muted);font-size:12px;margin:11px 0 0}
+    .warning{border-left:3px solid var(--red);padding:10px 12px;background:rgba(255,119,119,.08);color:#ffc4c4;font-size:12px}
+    .actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+    button{border:0;background:var(--cyan);color:#06201f;padding:12px 16px;font:700 14px ui-monospace,SFMono-Regular,Consolas,monospace;cursor:pointer;border-radius:2px}
+    button.secondary{background:var(--panel2);color:var(--cyan);border:1px solid var(--line)}
+    button:hover{filter:brightness(1.08)}
+    footer{color:var(--muted);font:11px ui-monospace,SFMono-Regular,Consolas,monospace;margin-top:18px}
+    @media(max-width:620px){header{display:block}.tag{text-align:left;margin-top:14px}.status,.grid,.checkgrid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div><div class="eyebrow">DESKBOT / LOCAL CONTROL SURFACE</div><h1>Configure<br>your desk.</h1></div>
+      <div class="tag">ST7735 · ESP32-WROOM<br>direct API mode</div>
+    </header>
+    <p class="intro">Pilih sumber data, simpan kredensial, lalu ESP32 mengambil data langsung dan menyusun dashboard ringkas pada layar 128×160.</p>
+
+    <section class="status">
+      <div class="readout"><small>mode</small><strong>{{MODE}}</strong></div>
+      <div class="readout"><small>address</small><strong>{{IP}}</strong></div>
+      <div class="readout"><small>firmware</small><strong>{{VERSION}}</strong></div>
+    </section>
+
+    <form method="post" action="/save">
+      <fieldset>
+        <legend>network</legend>
+        <div class="grid">
+          <label>Wi-Fi network<input name="ssid" value="{{SSID}}" autocomplete="off" required></label>
+          <label>Wi-Fi password<input type="password" name="wifi_password" autocomplete="off" placeholder="leave empty to keep saved"></label>
+        </div>
+        <p class="hint">Jika masuk setup mode, sambungkan ke <b>{{AP_SSID}}</b> dengan password <b>{{AP_PASSWORD}}</b>, lalu buka <b>192.168.4.1</b>.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>data sources</legend>
+        <div class="grid">
+          <label>YouTube channel ID / @handle<input name="youtube_channel" value="{{YT_CHANNEL}}" placeholder="@yourchannel or UC..." autocomplete="off"></label>
+          <label>YouTube Data API key<input type="password" name="youtube_key" autocomplete="off" placeholder="{{YT_STATUS}} · leave empty to keep saved"></label>
+          <label>OpenAI admin key<input type="password" name="openai_key" autocomplete="off" placeholder="{{AI_STATUS}} · leave empty to keep saved"></label>
+          <label>Currency<select name="currency"><option value="usd" {{CUR_USD}}>USD</option><option value="idr" {{CUR_IDR}}>IDR</option><option value="eur" {{CUR_EUR}}>EUR</option><option value="sgd" {{CUR_SGD}}>SGD</option></select></label>
+        </div>
+        <p class="warning">Direct mode menyimpan API key di NVS ESP32 dan memakai TLS tanpa certificate pinning. Jangan gunakan pada Wi-Fi yang tidak dipercaya. OpenAI card membutuhkan Organization Admin API key.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>weather + time</legend>
+        <div class="grid">
+          <label>Latitude<input type="number" step="0.000001" name="latitude" value="{{LAT}}" required></label>
+          <label>Longitude<input type="number" step="0.000001" name="longitude" value="{{LON}}" required></label>
+          <label>POSIX timezone<input name="timezone" value="{{TZ}}" placeholder="WIB-7" required></label>
+          <label>Refresh interval (seconds)<input type="number" min="60" max="3600" name="refresh" value="{{REFRESH}}" required></label>
+        </div>
+        <div class="actions" style="margin-top:13px"><button class="secondary" type="button" onclick="locate()">Use browser location</button><span id="geo" class="hint">atau isi koordinat manual.</span></div>
+        <p class="hint">Weather memakai Open-Meteo. Browser location dapat diblokir pada HTTP lokal; jika demikian pakai koordinat manual.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>dashboard rows</legend>
+        <div class="grid">
+          <label>Backlight brightness<input type="number" min="10" max="255" name="brightness" value="{{BRIGHTNESS}}" required></label>
+        </div>
+        <div class="checkgrid">
+          <label class="check"><input type="checkbox" name="show_btc" {{SHOW_BTC}}> Bitcoin price</label>
+          <label class="check"><input type="checkbox" name="show_youtube" {{SHOW_YOUTUBE}}> YouTube stats</label>
+          <label class="check"><input type="checkbox" name="show_ai" {{SHOW_AI}}> OpenAI daily cost</label>
+          <label class="check"><input type="checkbox" name="show_weather" {{SHOW_WEATHER}}> Weather</label>
+          <label class="check"><input type="checkbox" name="show_system" {{SHOW_SYSTEM}}> ESP32 health</label>
+        </div>
+        <p class="hint">Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
+      </fieldset>
+
+      <div class="actions"><button type="submit">Save changes &amp; restart</button></div>
+    </form>
+    <footer>DeskBot firmware · {{AP_SSID}} · configuration stays on device</footer>
+  </main>
+  <script>
+    function locate(){
+      const out=document.getElementById('geo');
+      if(!navigator.geolocation){out.textContent='Browser tidak mendukung geolocation.';return;}
+      out.textContent='Mencari lokasi…';
+      navigator.geolocation.getCurrentPosition(function(p){
+        document.querySelector('[name=latitude]').value=p.coords.latitude.toFixed(6);
+        document.querySelector('[name=longitude]').value=p.coords.longitude.toFixed(6);
+        out.textContent='Koordinat terisi dari browser.';
+      },function(){out.textContent='Gagal membaca lokasi; isi latitude/longitude manual.';});
+    }
+  </script>
+</body>
+</html>
+)HTML";
