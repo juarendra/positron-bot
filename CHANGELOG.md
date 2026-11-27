@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Added production DeskBot pages and integrations in `firmware/src/main.cpp`: configurable page order, Pomodoro timer, desk-pet animation, remote PC/AI/room/home/music data, notifications, serial Wi-Fi provisioning, and ArduinoOTA.
+- Added `firmware/partitions.csv`, OTA PlatformIO environment, settings controls in `firmware/src/web_page.h`, and setup/bridge/OTA documentation in `firmware/README.md`.
+- Added standard-library PC telemetry bridge at `tools/deskbot_bridge.py`.
+- Evidence: `pio run` succeeded at 1,310,447 / 1,572,864 bytes (83.3% flash) and 58,048 / 327,680 bytes (17.7% RAM); USB upload to COM7 succeeded with hash verification; OTA upload to `192.168.1.4` succeeded; `/api/status`, bridge `--once`, and `/api/notify` smoke checks returned successfully.
+- Impact: first update with the custom partition table requires USB; later firmware updates can use `esp32dev-ota` over LAN. Rollback requires restoring the previous partition configuration and USB flashing.
 
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
@@ -11,5 +16,6 @@
 - Corrected WeAct controller window offsets (`132x162` memory, visible `128x160` at `(2,1)`) and inverted backlight control after user reported a blinking blank panel.
 - Added `firmware/` direct-mode DeskBot dashboard with Wi-Fi setup AP, NVS configuration, web settings, CoinGecko Bitcoin data, YouTube channel/latest-video statistics, OpenAI daily cost, Open-Meteo weather, clock, and ESP32 health.
 - Added production support for left-rotated landscape LCD (`setRotation(3)`) and TTP223 active-high tap navigation on GPIO13.
+- Removed one-second full-screen redraws; dashboard now redraws only on minute changes, data refresh, page taps, or state changes. Shortened detail-page touch hint to `TAP NEXT` to prevent clipping.
 - Evidence: LCD tester PlatformIO build and dashboard firmware PlatformIO build both completed with `SUCCESS`; dashboard uses 1,229,283 bytes / 93.8% of the default 1,310,720-byte app partition and 53,180 bytes / 16.2% RAM.
 - Impact: direct mode stores API keys on the ESP32 and currently uses insecure TLS verification; rollback is deleting `firmware/` and `lcd-tester/`.

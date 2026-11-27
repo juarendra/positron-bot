@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <ArduinoOTA.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
@@ -12,12 +13,14 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.1.0";
+constexpr char FIRMWARE_VERSION[] = "0.2.0";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
-constexpr uint32_t RENDER_INTERVAL_MS = 1000;
 constexpr int TOUCH_PIN = 13;
 constexpr uint32_t TOUCH_DEBOUNCE_MS = 70;
+constexpr uint32_t TOUCH_LONG_PRESS_MS = 700;
+constexpr uint32_t PET_FRAME_MS = 2500;
+constexpr uint8_t PAGE_COUNT = 10;
 
 struct Config {
   String ssid;
@@ -36,6 +39,15 @@ struct Config {
   bool showAi = true;
   bool showWeather = true;
   bool showSystem = true;
+  String bridgeToken;
+  String otaPassword;
+  String pageOrder = "0123456789";
+  uint8_t focusWorkMinutes = 25;
+  uint8_t focusBreakMinutes = 5;
+  bool showFocus = true;
+  bool showPet = true;
+  bool showRemote = true;
+  bool showNotice = true;
 };
 
 struct Metrics {
@@ -59,6 +71,25 @@ struct Metrics {
 
   String lastError;
   uint32_t lastUpdated = 0;
+  bool remoteValid = false;
+  double pcCpuPercent = 0;
+  double pcMemoryPercent = 0;
+  String aiStatus;
+  double aiUsed = 0;
+  double aiLimit = 0;
+  bool roomValid = false;
+  double roomTemperature = 0;
+  int roomHumidity = 0;
+  int roomAqi = -1;
+  String homeStatus;
+  String musicTitle;
+  String musicArtist;
+  String taskText;
+
+  bool noticeValid = false;
+  String noticeTitle;
+  String noticeText;
+  uint32_t noticeUntil = 0;
 };
 
 Config config;
@@ -68,11 +99,20 @@ deskbot::Display lcd;
 String apSsid;
 bool setupMode = false;
 uint32_t nextFetchAt = 0;
-uint32_t nextRenderAt = 0;
 uint8_t activePage = 0;
 bool touchPressed = false;
 uint32_t touchStartedAt = 0;
 uint32_t touchEdgeAt = 0;
+bool displayDirty = true;
+int lastRenderedMinute = -1;
+bool wifiScreenDrawn = false;
+bool touchLongTriggered = false;
+uint32_t nextPetFrameAt = 0;
+bool otaReady = false;
+enum FocusState : uint8_t { FOCUS_IDLE, FOCUS_WORK, FOCUS_BREAK };
+FocusState focusState = FOCUS_IDLE;
+uint32_t focusEndsAt = 0;
+uint32_t lastFocusRenderSecond = 0;
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
   return lcd.color565(r, g, b);
@@ -111,6 +151,20 @@ void normalizeConfig() {
   if (config.latitude < -90 || config.latitude > 90) config.latitude = -6.2f;
   if (config.longitude < -180 || config.longitude > 180) config.longitude = 106.816666f;
   if (config.timezone.isEmpty()) config.timezone = "WIB-7";
+  if (config.focusWorkMinutes < 1 || config.focusWorkMinutes > 120) config.focusWorkMinutes = 25;
+  if (config.focusBreakMinutes < 1 || config.focusBreakMinutes > 60) config.focusBreakMinutes = 5;
+
+  String cleaned;
+  bool seen[PAGE_COUNT] = {};
+  for (size_t i = 0; i < config.pageOrder.length(); ++i) {
+    const char page = config.pageOrder[i];
+    if (page >= '0' && page < '0' + PAGE_COUNT && !seen[page - '0']) {
+      cleaned += page;
+      seen[page - '0'] = true;
+    }
+  }
+  if (!seen[0]) cleaned = "0" + cleaned;
+  config.pageOrder = cleaned;
 }
 
 void loadConfig() {
@@ -121,6 +175,11 @@ void loadConfig() {
   config.youtubeKey = prefs.getString("yt_key", "");
   config.youtubeChannel = prefs.getString("yt_chan", "");
   config.openaiKey = prefs.getString("oa_key", "");
+  config.bridgeToken = prefs.getString("bridge_token", "");
+  config.otaPassword = prefs.getString("ota_pass", "");
+  config.pageOrder = prefs.getString("pages", "0123456789");
+  config.focusWorkMinutes = prefs.getUChar("focus_work", 25);
+  config.focusBreakMinutes = prefs.getUChar("focus_break", 5);
   config.timezone = prefs.getString("tz", "WIB-7");
   config.currency = prefs.getString("currency", "usd");
   config.latitude = prefs.getFloat("lat", -6.2f);
@@ -132,6 +191,10 @@ void loadConfig() {
   config.showAi = prefs.getBool("show_ai", true);
   config.showWeather = prefs.getBool("show_wx", true);
   config.showSystem = prefs.getBool("show_sys", true);
+  config.showFocus = prefs.getBool("show_focus", true);
+  config.showPet = prefs.getBool("show_pet", true);
+  config.showRemote = prefs.getBool("show_remote", true);
+  config.showNotice = prefs.getBool("show_notice", true);
   prefs.end();
   normalizeConfig();
 }
@@ -144,17 +207,26 @@ void saveConfig() {
   prefs.putString("yt_key", config.youtubeKey);
   prefs.putString("yt_chan", config.youtubeChannel);
   prefs.putString("oa_key", config.openaiKey);
+  prefs.putString("bridge_token", config.bridgeToken);
+  prefs.putString("ota_pass", config.otaPassword);
   prefs.putString("tz", config.timezone);
   prefs.putString("currency", config.currency);
   prefs.putFloat("lat", config.latitude);
   prefs.putFloat("lon", config.longitude);
   prefs.putUChar("bright", config.brightness);
   prefs.putUShort("refresh", config.refreshSeconds);
+  prefs.putString("pages", config.pageOrder);
+  prefs.putUChar("focus_work", config.focusWorkMinutes);
+  prefs.putUChar("focus_break", config.focusBreakMinutes);
   prefs.putBool("show_btc", config.showBtc);
   prefs.putBool("show_yt", config.showYoutube);
   prefs.putBool("show_ai", config.showAi);
   prefs.putBool("show_wx", config.showWeather);
   prefs.putBool("show_sys", config.showSystem);
+  prefs.putBool("show_focus", config.showFocus);
+  prefs.putBool("show_pet", config.showPet);
+  prefs.putBool("show_remote", config.showRemote);
+  prefs.putBool("show_notice", config.showNotice);
   prefs.end();
 }
 
@@ -246,6 +318,120 @@ bool localDayStart(time_t &start) {
   start = mktime(&localTime);
   return start > 0;
 }
+bool pageEnabled(uint8_t page) {
+  switch (page) {
+    case 0: return true;
+    case 1: return config.showBtc;
+    case 2: return config.showYoutube;
+    case 3: return config.showAi;
+    case 4: return config.showWeather;
+    case 5: return config.showSystem;
+    case 6: return config.showFocus;
+    case 7: return config.showPet;
+    case 8: return config.showRemote;
+    case 9: return config.showNotice;
+    default: return false;
+  }
+}
+
+uint8_t firstEnabledPage() {
+  for (size_t i = 0; i < config.pageOrder.length(); ++i) {
+    const uint8_t page = static_cast<uint8_t>(config.pageOrder[i] - '0');
+    if (pageEnabled(page)) return page;
+  }
+  return 0;
+}
+
+uint8_t nextEnabledPage(uint8_t current) {
+  if (config.pageOrder.isEmpty()) return 0;
+  const int start = config.pageOrder.indexOf(static_cast<char>('0' + current));
+  const int length = config.pageOrder.length();
+  for (int offset = 1; offset <= length; ++offset) {
+    const int position = (start < 0 ? offset - 1 : start + offset) % length;
+    const uint8_t page = static_cast<uint8_t>(config.pageOrder[position] - '0');
+    if (pageEnabled(page)) return page;
+  }
+  return current;
+}
+
+void activatePage(uint8_t page) {
+  activePage = pageEnabled(page) ? page : firstEnabledPage();
+  nextPetFrameAt = activePage == 7 ? millis() + PET_FRAME_MS : 0;
+  displayDirty = true;
+}
+
+void setNotice(const String &title, const String &message, uint32_t ttlSeconds = 30) {
+  metrics.noticeTitle = title;
+  metrics.noticeText = message;
+  metrics.noticeValid = true;
+  metrics.noticeUntil = millis() + ttlSeconds * 1000UL;
+  displayDirty = true;
+}
+
+String focusStateName() {
+  if (focusState == FOCUS_WORK) return "WORK";
+  if (focusState == FOCUS_BREAK) return "BREAK";
+  return "IDLE";
+}
+
+String focusCountdown() {
+  if (focusState == FOCUS_IDLE) return "00:00";
+  const int32_t remaining = static_cast<int32_t>(focusEndsAt - millis());
+  const uint32_t seconds = remaining > 0 ? static_cast<uint32_t>(remaining) / 1000UL : 0;
+  String output;
+  if (seconds / 60 < 10) output += "0";
+  output += String(seconds / 60);
+  output += ":";
+  if (seconds % 60 < 10) output += "0";
+  output += String(seconds % 60);
+  return output;
+}
+
+void startFocusWork() {
+  focusState = FOCUS_WORK;
+  focusEndsAt = millis() + static_cast<uint32_t>(config.focusWorkMinutes) * 60000UL;
+  setNotice("FOCUS", "Work session started", 8);
+}
+
+void toggleFocus() {
+  if (focusState == FOCUS_IDLE) {
+    startFocusWork();
+  } else {
+    focusState = FOCUS_IDLE;
+    focusEndsAt = 0;
+    setNotice("FOCUS", "Timer stopped", 8);
+  }
+}
+
+void updateFocus() {
+  if (focusState == FOCUS_IDLE) return;
+  if (static_cast<int32_t>(millis() - focusEndsAt) < 0) return;
+
+  if (focusState == FOCUS_WORK) {
+    focusState = FOCUS_BREAK;
+    focusEndsAt = millis() + static_cast<uint32_t>(config.focusBreakMinutes) * 60000UL;
+    setNotice("BREAK", "Work session complete", 15);
+  } else {
+    focusState = FOCUS_IDLE;
+    focusEndsAt = 0;
+    setNotice("DONE", "Break complete", 15);
+  }
+}
+
+void updateNotice() {
+  if (metrics.noticeValid && metrics.noticeUntil != 0 &&
+      static_cast<int32_t>(millis() - metrics.noticeUntil) >= 0) {
+    metrics.noticeValid = false;
+    displayDirty = true;
+  }
+}
+
+void updatePetAnimation() {
+  if (activePage != 7 || static_cast<int32_t>(millis() - nextPetFrameAt) < 0) return;
+  nextPetFrameAt = millis() + PET_FRAME_MS;
+  displayDirty = true;
+}
+
 
 void fetchBitcoin() {
   JsonDocument document;
@@ -382,6 +568,75 @@ void refreshMetrics() {
   if (config.showWeather) fetchWeather();
   metrics.lastUpdated = millis();
 }
+bool bridgeAuthorized() {
+  if (config.bridgeToken.isEmpty()) return true;
+  return server.hasHeader("X-DeskBot-Token") &&
+         server.header("X-DeskBot-Token") == config.bridgeToken;
+}
+
+void handleTelemetry() {
+  if (!bridgeAuthorized()) {
+    server.send(401, "application/json", "{\"error\":\"unauthorized\"}");
+    return;
+  }
+
+  JsonDocument document;
+  const DeserializationError error = deserializeJson(document, server.arg("plain"));
+  if (error) {
+    server.send(400, "application/json", "{\"error\":\"invalid_json\"}");
+    return;
+  }
+
+  JsonObjectConst pc = document["pc"].as<JsonObjectConst>();
+  if (!pc.isNull()) {
+    metrics.pcCpuPercent = pc["cpu_percent"].as<double>();
+    metrics.pcMemoryPercent = pc["memory_percent"].as<double>();
+  }
+
+  JsonObjectConst ai = document["ai"].as<JsonObjectConst>();
+  if (!ai.isNull()) {
+    metrics.aiStatus = ai["status"].as<String>();
+    metrics.aiUsed = ai["used"].as<double>();
+    metrics.aiLimit = ai["limit"].as<double>();
+  }
+
+  JsonObjectConst room = document["room"].as<JsonObjectConst>();
+  if (!room.isNull()) {
+    metrics.roomTemperature = room["temperature"].as<double>();
+    metrics.roomHumidity = room["humidity"].as<int>();
+    metrics.roomAqi = room["aqi"].isNull() ? -1 : room["aqi"].as<int>();
+    metrics.roomValid = true;
+  }
+
+  JsonObjectConst home = document["home"].as<JsonObjectConst>();
+  if (!home.isNull()) metrics.homeStatus = home["status"].as<String>();
+
+  JsonObjectConst music = document["music"].as<JsonObjectConst>();
+  if (!music.isNull()) {
+    metrics.musicTitle = music["title"].as<String>();
+    metrics.musicArtist = music["artist"].as<String>();
+  }
+
+  JsonObjectConst task = document["task"].as<JsonObjectConst>();
+  if (!task.isNull()) metrics.taskText = task["text"].as<String>();
+
+  JsonObjectConst notice = document["notification"].as<JsonObjectConst>();
+  if (!notice.isNull()) {
+    const String title = notice["title"].as<String>();
+    const String message = notice["message"].as<String>();
+    uint32_t ttl = notice["ttl"].as<uint32_t>();
+    if (ttl < 5) ttl = 30;
+    if (ttl > 3600) ttl = 3600;
+    setNotice(title.isEmpty() ? "NOTICE" : title, message, ttl);
+    if (config.showNotice) activatePage(9);
+  }
+
+  metrics.remoteValid = true;
+  metrics.lastUpdated = millis();
+  displayDirty = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
 
 void drawSetupScreen() {
   const uint16_t bg = color(9, 17, 28);
@@ -501,6 +756,26 @@ void drawDetailRow(int y, const char *label, const String &value, uint16_t value
   lcd.drawString(value, 4, y + 11);
 }
 
+String clipped(const String &value, size_t maxLength) {
+  return value.length() <= maxLength ? value : value.substring(0, maxLength - 3) + "...";
+}
+
+void drawWrappedText(const String &text, int x, int y, int maxChars, int maxLines) {
+  int cursor = 0;
+  for (int line = 0; line < maxLines && cursor < static_cast<int>(text.length()); ++line) {
+    int end = min(cursor + maxChars, static_cast<int>(text.length()));
+    if (end < static_cast<int>(text.length())) {
+      const int space = text.lastIndexOf(' ', end);
+      if (space > cursor) end = space;
+    }
+    String part = text.substring(cursor, end);
+    part.trim();
+    lcd.drawString(part, x, y + line * 12);
+    cursor = end;
+    while (cursor < static_cast<int>(text.length()) && text[cursor] == ' ') ++cursor;
+  }
+}
+
 void drawMetricPage(uint8_t page) {
   const uint16_t bg = color(9, 17, 28);
   const uint16_t cyan = color(82, 225, 208);
@@ -517,10 +792,14 @@ void drawMetricPage(uint8_t page) {
   if (page == 3) title = "OPENAI";
   if (page == 4) title = "WEATHER";
   if (page == 5) title = "SYSTEM";
+  if (page == 6) title = "FOCUS";
+  if (page == 7) title = "DESKPET";
+  if (page == 8) title = "REMOTE";
+  if (page == 9) title = "NOTICE";
   lcd.drawString(title, 4, 3);
   lcd.setTextSize(1);
   lcd.setTextColor(white, bg);
-  lcd.drawString("TOUCH = NEXT", 91, 8);
+  lcd.drawString("TAP NEXT", 107, 8);
   lcd.drawFastHLine(0, 27, lcd.width(), line);
 
   if (page == 1) {
@@ -539,10 +818,44 @@ void drawMetricPage(uint8_t page) {
     drawDetailRow(32, "TEMPERATURE", metrics.weatherValid ? String(metrics.temperature, 1) + " C" : "--", cyan);
     drawDetailRow(63, "HUMIDITY", metrics.weatherValid ? String(metrics.humidity) + "%" : "--", cyan);
     drawDetailRow(94, "CONDITION", metrics.weatherValid ? weatherName(metrics.weatherCode) : "not configured", white);
-  } else {
+  } else if (page == 5) {
     drawDetailRow(32, "RSSI", String(WiFi.RSSI()) + " dBm", cyan);
     drawDetailRow(63, "FREE HEAP", compactNumber(ESP.getFreeHeap()), white);
     drawDetailRow(94, "UPTIME", formatUptime(), white);
+  } else if (page == 6) {
+    drawDetailRow(32, "STATE", focusStateName(), focusState == FOCUS_WORK ? cyan : amber);
+    drawDetailRow(63, "REMAINING", focusCountdown(), white);
+    drawDetailRow(94, "HOLD", "START / STOP", white);
+  } else if (page == 7) {
+    const int eyeHeight = (millis() / PET_FRAME_MS) % 2 == 0 ? 20 : 4;
+    lcd.fillRect(28, 47, 32, eyeHeight, cyan);
+    lcd.fillRect(100, 47, 32, eyeHeight, cyan);
+    lcd.fillRect(60, 90, 40, 4, amber);
+    lcd.setTextColor(white, bg);
+    lcd.drawString("TAP FOR NEXT PAGE", 37, 111);
+  } else if (page == 8) {
+    const String pc = metrics.remoteValid ? "CPU " + String(metrics.pcCpuPercent, 0) + "% RAM " +
+                      String(metrics.pcMemoryPercent, 0) + "%" : "--";
+    String ai = metrics.aiStatus.isEmpty() ? "--" : metrics.aiStatus;
+    if (metrics.aiLimit > 0) ai += " " + String(metrics.aiUsed, 0) + "/" + String(metrics.aiLimit, 0);
+    ai = clipped(ai, 18);
+    const String room = metrics.roomValid ? String(metrics.roomTemperature, 1) + " C " +
+                        String(metrics.roomHumidity) + "%" : "--";
+    drawDetailRow(32, "PC", pc, cyan);
+    drawDetailRow(63, "AI", ai, amber);
+    drawDetailRow(94, "ROOM", room, white);
+    lcd.setTextSize(1);
+    lcd.setTextColor(white, bg);
+    const String footer = !metrics.homeStatus.isEmpty() ? "HOME " + clipped(metrics.homeStatus, 20) :
+                          metrics.musicTitle.isEmpty() ? "NO REMOTE DATA" :
+                          "MUSIC " + clipped(metrics.musicTitle, 18);
+    lcd.drawString(footer, 4, 119);
+  } else {
+    lcd.setTextSize(1);
+    lcd.setTextColor(amber, bg);
+    lcd.drawString(metrics.noticeValid ? clipped(metrics.noticeTitle, 24) : "NO ACTIVE NOTICE", 4, 35);
+    lcd.setTextColor(white, bg);
+    drawWrappedText(metrics.noticeValid ? metrics.noticeText : "POST JSON to /api/notify", 4, 53, 25, 5);
   }
 }
 
@@ -560,15 +873,26 @@ void handleTouch() {
   touchPressed = pressed;
   if (pressed) {
     touchStartedAt = now;
+    touchLongTriggered = false;
     return;
   }
 
-  if (now - touchStartedAt >= TOUCH_DEBOUNCE_MS) {
-    activePage = (activePage + 1) % 6;
+  const uint32_t held = now - touchStartedAt;
+  if (activePage == 6 && held >= TOUCH_LONG_PRESS_MS) {
+    touchLongTriggered = true;
+    toggleFocus();
     drawActivePage();
-    nextRenderAt = now + RENDER_INTERVAL_MS;
+    displayDirty = false;
+    return;
+  }
+
+  if (!touchLongTriggered && held >= TOUCH_DEBOUNCE_MS) {
+    activatePage(nextEnabledPage(activePage));
+    drawActivePage();
+    displayDirty = false;
   }
 }
+
 
 String settingsPage() {
   String page = FPSTR(SETTINGS_HTML);
@@ -586,6 +910,13 @@ String settingsPage() {
   page.replace("{{AP_PASSWORD}}", AP_PASSWORD);
   page.replace("{{YT_STATUS}}", config.youtubeKey.isEmpty() ? "not saved" : "saved");
   page.replace("{{AI_STATUS}}", config.openaiKey.isEmpty() ? "not saved" : "saved");
+  page.replace("{{BRIDGE_STATUS}}", config.bridgeToken.isEmpty() ? "open LAN" : "protected");
+  page.replace("{{OTA_STATUS}}", config.otaPassword.isEmpty() ? "no password" : "password saved");
+  page.replace("{{BRIDGE_TOKEN}}", config.bridgeToken.isEmpty() ? "" : "saved");
+  page.replace("{{OTA_PASSWORD}}", config.otaPassword.isEmpty() ? "" : "saved");
+  page.replace("{{PAGE_ORDER}}", htmlEscape(config.pageOrder));
+  page.replace("{{FOCUS_WORK}}", String(config.focusWorkMinutes));
+  page.replace("{{FOCUS_BREAK}}", String(config.focusBreakMinutes));
   page.replace("{{CUR_USD}}", config.currency == "usd" ? "selected" : "");
   page.replace("{{CUR_IDR}}", config.currency == "idr" ? "selected" : "");
   page.replace("{{CUR_EUR}}", config.currency == "eur" ? "selected" : "");
@@ -595,6 +926,10 @@ String settingsPage() {
   page.replace("{{SHOW_AI}}", checked(config.showAi));
   page.replace("{{SHOW_WEATHER}}", checked(config.showWeather));
   page.replace("{{SHOW_SYSTEM}}", checked(config.showSystem));
+  page.replace("{{SHOW_FOCUS}}", checked(config.showFocus));
+  page.replace("{{SHOW_PET}}", checked(config.showPet));
+  page.replace("{{SHOW_REMOTE}}", checked(config.showRemote));
+  page.replace("{{SHOW_NOTICE}}", checked(config.showNotice));
   return page;
 }
 
@@ -608,17 +943,26 @@ void handleSave() {
   if (server.hasArg("youtube_channel")) config.youtubeChannel = server.arg("youtube_channel");
   if (server.hasArg("youtube_key") && !server.arg("youtube_key").isEmpty()) config.youtubeKey = server.arg("youtube_key");
   if (server.hasArg("openai_key") && !server.arg("openai_key").isEmpty()) config.openaiKey = server.arg("openai_key");
+  if (server.hasArg("bridge_token") && !server.arg("bridge_token").isEmpty()) config.bridgeToken = server.arg("bridge_token");
+  if (server.hasArg("ota_password") && !server.arg("ota_password").isEmpty()) config.otaPassword = server.arg("ota_password");
   if (server.hasArg("currency")) config.currency = server.arg("currency");
   if (server.hasArg("timezone")) config.timezone = server.arg("timezone");
   if (server.hasArg("latitude")) config.latitude = server.arg("latitude").toFloat();
   if (server.hasArg("longitude")) config.longitude = server.arg("longitude").toFloat();
   if (server.hasArg("refresh")) config.refreshSeconds = static_cast<uint16_t>(server.arg("refresh").toInt());
   if (server.hasArg("brightness")) config.brightness = static_cast<uint8_t>(server.arg("brightness").toInt());
+  if (server.hasArg("page_order")) config.pageOrder = server.arg("page_order");
+  if (server.hasArg("focus_work")) config.focusWorkMinutes = static_cast<uint8_t>(server.arg("focus_work").toInt());
+  if (server.hasArg("focus_break")) config.focusBreakMinutes = static_cast<uint8_t>(server.arg("focus_break").toInt());
   config.showBtc = server.hasArg("show_btc");
   config.showYoutube = server.hasArg("show_youtube");
   config.showAi = server.hasArg("show_ai");
   config.showWeather = server.hasArg("show_weather");
   config.showSystem = server.hasArg("show_system");
+  config.showFocus = server.hasArg("show_focus");
+  config.showPet = server.hasArg("show_pet");
+  config.showRemote = server.hasArg("show_remote");
+  config.showNotice = server.hasArg("show_notice");
   normalizeConfig();
   saveConfig();
 
@@ -640,6 +984,10 @@ void setupRoutes() {
   server.on("/", HTTP_GET, handleSettings);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/api/status", HTTP_GET, handleStatus);
+  const char *headerKeys[] = {"X-DeskBot-Token"};
+  server.collectHeaders(headerKeys, 1);
+  server.on("/api/telemetry", HTTP_POST, handleTelemetry);
+  server.on("/api/notify", HTTP_POST, handleTelemetry);
   server.onNotFound([]() { server.sendHeader("Location", "/"); server.send(302, "text/plain", "redirect"); });
 }
 
@@ -661,6 +1009,21 @@ void startSetupAP() {
   Serial.println("Open http://192.168.4.1/");
 }
 
+void setupOta() {
+  ArduinoOTA.setHostname("deskbot-display");
+  if (!config.otaPassword.isEmpty()) ArduinoOTA.setPassword(config.otaPassword.c_str());
+  ArduinoOTA.onStart([]() { Serial.println("OTA start"); });
+  ArduinoOTA.onEnd([]() { Serial.println("OTA complete"); });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    Serial.printf("OTA %u%%\n", progress * 100 / total);
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("OTA error: %u\n", error);
+  });
+  ArduinoOTA.begin();
+  otaReady = true;
+  Serial.println("OTA ready: deskbot-display.local");
+}
 bool connectWiFi() {
   if (config.ssid.isEmpty()) return false;
   setupMode = false;
@@ -683,15 +1046,36 @@ bool connectWiFi() {
   configTzTime(config.timezone.c_str(), "pool.ntp.org", "time.nist.gov");
   Serial.println("Wi-Fi connected: " + WiFi.localIP().toString());
   server.begin();
+  setupOta();
   return true;
 }
 
+void handleSerialCommands() {
+  if (!Serial.available()) return;
+  String command = Serial.readStringUntil('\n');
+  command.trim();
+  if (!command.startsWith("WIFI ")) return;
+
+  const int separator = command.indexOf(' ', 5);
+  if (separator <= 5 || separator >= static_cast<int>(command.length()) - 1) {
+    Serial.println("WIFI command format: WIFI <ssid> <password>");
+    return;
+  }
+
+  config.ssid = command.substring(5, separator);
+  config.password = command.substring(separator + 1);
+  saveConfig();
+  Serial.println("Wi-Fi credentials saved; restarting.");
+  delay(200);
+  ESP.restart();
+}
 } // namespace
 
 void setup() {
   Serial.begin(115200);
   delay(200);
   loadConfig();
+  activePage = firstEnabledPage();
 
   lcd.init();
   lcd.setRotation(3); // Hardware rotated left 90 degrees.
@@ -705,41 +1089,60 @@ void setup() {
     refreshMetrics();
     nextFetchAt = millis() + static_cast<uint32_t>(config.refreshSeconds) * 1000UL;
     drawActivePage();
+    displayDirty = false;
   }
 }
 
 void loop() {
   server.handleClient();
+  handleSerialCommands();
+  if (otaReady) ArduinoOTA.handle();
 
   if (setupMode) {
-    if (millis() >= nextRenderAt) {
-      drawSetupScreen();
-      nextRenderAt = millis() + 1000;
-    }
-    delay(5);
+    delay(20);
     return;
   }
   handleTouch();
+  updateFocus();
+  updateNotice();
+  updatePetAnimation();
+  if (activePage == 6 && focusState != FOCUS_IDLE) {
+    const uint32_t focusSecond = millis() / 1000UL;
+    if (focusSecond != lastFocusRenderSecond) {
+      lastFocusRenderSecond = focusSecond;
+      displayDirty = true;
+    }
+  }
 
   if (WiFi.status() != WL_CONNECTED) {
-    lcd.fillScreen(color(9, 17, 28));
-    lcd.setTextColor(color(255, 119, 119));
-    lcd.setTextSize(2);
-    lcd.drawString("NO WIFI", 20, 55);
-    lcd.setTextSize(1);
-    lcd.drawString("reconnecting...", 23, 84);
+    if (!wifiScreenDrawn) {
+      lcd.fillScreen(color(9, 17, 28));
+      lcd.setTextColor(color(255, 119, 119));
+      lcd.setTextSize(2);
+      lcd.drawString("NO WIFI", 20, 55);
+      lcd.setTextSize(1);
+      lcd.drawString("reconnecting...", 23, 84);
+      wifiScreenDrawn = true;
+    }
     WiFi.reconnect();
     delay(1000);
     return;
   }
+  wifiScreenDrawn = false;
 
+  struct tm currentTime;
+  if (getLocalTime(&currentTime, 10) && currentTime.tm_min != lastRenderedMinute) {
+    lastRenderedMinute = currentTime.tm_min;
+    displayDirty = true;
+  }
   if (millis() >= nextFetchAt) {
     refreshMetrics();
     nextFetchAt = millis() + static_cast<uint32_t>(config.refreshSeconds) * 1000UL;
+    displayDirty = true;
   }
-  if (millis() >= nextRenderAt) {
+  if (displayDirty) {
     drawActivePage();
-    nextRenderAt = millis() + RENDER_INTERVAL_MS;
+    displayDirty = false;
   }
   delay(5);
 }

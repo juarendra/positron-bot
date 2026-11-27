@@ -74,9 +74,11 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>YouTube channel ID / @handle<input name="youtube_channel" value="{{YT_CHANNEL}}" placeholder="@yourchannel or UC..." autocomplete="off"></label>
           <label>YouTube Data API key<input type="password" name="youtube_key" autocomplete="off" placeholder="{{YT_STATUS}} · leave empty to keep saved"></label>
           <label>OpenAI admin key<input type="password" name="openai_key" autocomplete="off" placeholder="{{AI_STATUS}} · leave empty to keep saved"></label>
+          <label>Bridge token<input type="password" name="bridge_token" autocomplete="off" placeholder="{{BRIDGE_TOKEN}} · {{BRIDGE_STATUS}}"></label>
+          <label>OTA password<input type="password" name="ota_password" autocomplete="off" placeholder="{{OTA_PASSWORD}} · {{OTA_STATUS}}"></label>
           <label>Currency<select name="currency"><option value="usd" {{CUR_USD}}>USD</option><option value="idr" {{CUR_IDR}}>IDR</option><option value="eur" {{CUR_EUR}}>EUR</option><option value="sgd" {{CUR_SGD}}>SGD</option></select></label>
         </div>
-        <p class="warning">Direct mode menyimpan API key di NVS ESP32 dan memakai TLS tanpa certificate pinning. Jangan gunakan pada Wi-Fi yang tidak dipercaya. OpenAI card membutuhkan Organization Admin API key.</p>
+        <p class="warning">Direct mode menyimpan API key di NVS ESP32 dan memakai TLS tanpa certificate pinning. Bridge token melindungi endpoint telemetry; OTA password melindungi update jaringan. Gunakan hanya pada LAN yang dipercaya.</p>
       </fieldset>
 
       <fieldset>
@@ -92,6 +94,15 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
       </fieldset>
 
       <fieldset>
+        <legend>interaction</legend>
+        <div class="grid">
+          <label>Page order<input name="page_order" value="{{PAGE_ORDER}}" pattern="[0-9 ]+" required></label>
+          <label>Focus work minutes<input type="number" min="1" max="120" name="focus_work" value="{{FOCUS_WORK}}" required></label>
+          <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
+        </div>
+        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer.</p>
+      </fieldset>
+      <fieldset>
         <legend>dashboard rows</legend>
         <div class="grid">
           <label>Backlight brightness<input type="number" min="10" max="255" name="brightness" value="{{BRIGHTNESS}}" required></label>
@@ -102,6 +113,10 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label class="check"><input type="checkbox" name="show_ai" {{SHOW_AI}}> OpenAI daily cost</label>
           <label class="check"><input type="checkbox" name="show_weather" {{SHOW_WEATHER}}> Weather</label>
           <label class="check"><input type="checkbox" name="show_system" {{SHOW_SYSTEM}}> ESP32 health</label>
+          <label class="check"><input type="checkbox" name="show_focus" {{SHOW_FOCUS}}> Pomodoro focus</label>
+          <label class="check"><input type="checkbox" name="show_pet" {{SHOW_PET}}> Desk pet</label>
+          <label class="check"><input type="checkbox" name="show_remote" {{SHOW_REMOTE}}> PC / AI / room bridge</label>
+          <label class="check"><input type="checkbox" name="show_notice" {{SHOW_NOTICE}}> Notifications</label>
         </div>
         <p class="hint">Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
       </fieldset>

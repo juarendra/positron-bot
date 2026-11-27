@@ -2,19 +2,20 @@
 
 Direct-mode firmware for ESP32-WROOM/ESP32 DevKit and the WeAct ST7735 128×160 SPI display.
 
-## What it displays
+## Features
 
-Compact fixed dashboard:
+Home and detail pages:
 
-- Clock and date
+- Clock, date, Wi-Fi signal, free heap, and uptime
 - Bitcoin price and 24-hour change via CoinGecko
-- YouTube subscribers and channel views via YouTube Data API
-- Latest uploaded video's likes (`L`); YouTube has no aggregate channel-like counter
+- YouTube subscribers, channel views, and latest-video likes via YouTube Data API
 - OpenAI organization's current-day cost via `/v1/organization/costs`
 - Current weather and humidity via Open-Meteo
-- ESP32 Wi-Fi RSSI and free heap
+- Local Pomodoro timer with configurable work/break durations
+- Desk-pet face animation
+- Optional PC, AI-agent, room, smart-home, music, task, and notification data through `/api/telemetry`
 
-Rows can be enabled/disabled from the device web settings page.
+Pages can be enabled, disabled, and reordered from the device settings page. TTP223 short tap advances pages. Hold on the Focus page starts or stops the Pomodoro timer.
 
 ## Wiring
 
@@ -35,7 +36,7 @@ Rows can be enabled/disabled from the device web settings page.
 `SCL` is SPI clock. `SDA` is SPI MOSI; no MISO wire is required.
 
 LCD is physically rotated left 90 degrees; firmware uses `lcd.setRotation(3)`.
-Tap TTP223 to cycle compact dashboard, Bitcoin, YouTube, OpenAI, weather, and system pages.
+Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice.
 
 ## Build and upload
 
@@ -45,8 +46,44 @@ pio run
 pio run --target upload
 pio device monitor
 ```
+`partitions.csv` reserves two 1.5 MB OTA application slots; the first flash after this change must be done over USB.
 
 If no Wi-Fi is configured, the display shows setup instructions. Connect to the `DeskBot-XXXX` access point with password `deskbot-setup`, then open `http://192.168.4.1/`. After saving, open the device IP shown on the serial monitor for later changes.
+USB recovery provisioning: open the serial port at `115200` and send `WIFI <ssid> <password>`. The firmware saves both values to NVS and restarts. Do not paste credentials into source files or commit history.
+## Network OTA
+
+The firmware starts ArduinoOTA after Wi-Fi connects and advertises `deskbot-display.local`.
+
+```bash
+cd firmware
+pio run -e esp32dev-ota -t upload --upload-port deskbot-display.local
+```
+
+Use the device IP instead of the mDNS name if Windows cannot resolve `.local`. Configure an OTA password in the settings page before using OTA on a shared network. Keep one USB recovery path available.
+
+## Optional companion bridge
+
+`tools/deskbot_bridge.py` sends PC telemetry to the ESP32 using only Python's standard library:
+
+```bash
+python tools/deskbot_bridge.py --device http://<device-ip> --token <bridge-token> --interval 10
+```
+
+Optional `--extra-json` data is merged into the request. Example:
+
+```json
+{
+  "ai": {"status": "RUNNING", "used": 42, "limit": 100},
+  "room": {"temperature": 25.4, "humidity": 61, "aqi": 18},
+  "home": {"status": "DESK LIGHT ON"},
+  "music": {"title": "Focus Mix", "artist": "DeskBot"},
+  "task": {"text": "Ship firmware"},
+  "notification": {"title": "BUILD", "message": "Upload complete", "ttl": 30}
+}
+```
+
+POST the same JSON to `/api/notify` for a notification-only update. Configure a bridge token to require `X-DeskBot-Token`.
+
 
 ## Required setup values
 
@@ -55,13 +92,13 @@ If no Wi-Fi is configured, the display shows setup instructions. Connect to the 
 - OpenAI Organization Admin API key for the daily-cost row
 - Latitude/longitude and POSIX timezone, for example `WIB-7`
 
-The touch button is active-high and debounced in firmware. One tap advances one page; there is no destructive long-press action.
+The touch button is active-high and debounced in firmware. One tap advances one page. Hold on the Focus page starts or stops the Pomodoro timer.
 
 The weather form includes a browser-location helper. HTTP local pages may block browser geolocation; manual coordinates always work.
 
 ## Security limits
 
-This requested direct mode stores API keys in ESP32 NVS. A physical attacker with flash access can recover them. HTTPS uses `WiFiClientSecure::setInsecure()` to avoid hard-coding rotating CA certificates; this removes server certificate verification. Use only on a trusted LAN. A companion service with verified TLS is safer for a production deployment.
+This direct mode stores API keys in ESP32 NVS. A physical attacker with flash access can recover them. HTTPS uses `WiFiClientSecure::setInsecure()` and OTA is unauthenticated unless an OTA password is configured. Use only on a trusted LAN. A companion service with verified TLS is safer for production.
 
 ## Display tuning
 
