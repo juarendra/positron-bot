@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.7";
+constexpr char FIRMWARE_VERSION[] = "0.3.8";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -23,8 +23,8 @@ constexpr uint32_t PET_FRAME_MS = 2500;
 constexpr uint8_t PAGE_COUNT = 10;
 constexpr uint8_t SCREENSAVER_EYES = 0;
 constexpr uint8_t SCREENSAVER_CLOCK = 1;
-constexpr uint32_t EYE_FRAME_MS = 140;
-constexpr uint8_t EYE_FRAME_COUNT = 24;
+constexpr uint32_t MOCHI_FACE_MS = 2800;
+constexpr uint8_t MOCHI_FACE_COUNT = 24;
 
 struct Config {
   String ssid;
@@ -124,36 +124,13 @@ FocusState focusState = FOCUS_IDLE;
 uint32_t focusEndsAt = 0;
 uint32_t lastFocusRenderSecond = 0;
 uint32_t lastActivityAt = 0;
-uint32_t nextEyeFrameAt = 0;
-uint8_t eyeFrame = 0;
+uint32_t nextMochiFaceAt = 0;
+uint8_t mochiFace = 0;
 bool screensaverActive = false;
 bool screensaverCanvasDrawn = false;
 int lastClockSecond = -1;
 bool wokeFromScreensaver = false;
 
-struct EyePose {
-  int8_t gazeX;
-  int8_t gazeY;
-  uint8_t height;
-  uint8_t radius;
-  uint8_t pupilRadius;
-  uint8_t mood;
-};
-
-constexpr EyePose EYE_SEQUENCE[EYE_FRAME_COUNT] = {
-  {0, 0, 44, 13, 9, 0},   {-4, 0, 44, 13, 9, 0},
-  {-9, 0, 44, 13, 9, 0},  {-12, 0, 42, 12, 9, 0},
-  {-8, 0, 44, 13, 9, 0},   {-3, 0, 44, 13, 9, 0},
-  {0, 0, 44, 13, 9, 0},    {4, 0, 44, 13, 9, 0},
-  {9, 0, 44, 13, 9, 0},    {12, 0, 42, 12, 9, 0},
-  {8, 0, 44, 13, 9, 0},    {3, 0, 44, 13, 9, 0},
-  {0, 0, 44, 13, 9, 0},    {0, 0, 6, 3, 0, 0},
-  {0, 0, 44, 13, 9, 1},    {0, -4, 40, 12, 8, 1},
-  {8, -3, 42, 12, 8, 1},   {0, 0, 44, 13, 9, 1},
-  {0, 0, 6, 3, 0, 1},       {0, 3, 26, 10, 6, 2},
-  {0, 4, 20, 8, 5, 2},     {0, 4, 6, 3, 0, 2},
-  {0, 0, 44, 13, 9, 0},    {0, 0, 6, 3, 0, 0},
-};
 
 void drawRobotEyes(bool fullFrame);
 void drawDigitalClockScreensaver(bool fullFrame);
@@ -433,8 +410,8 @@ void wakeScreensaver() {
   lastActivityAt = millis();
   if (!screensaverActive) return;
   screensaverActive = false;
-  eyeFrame = 0;
-  nextEyeFrameAt = 0;
+  mochiFace = 0;
+  nextMochiFaceAt = 0;
   screensaverCanvasDrawn = false;
   lastClockSecond = -1;
   activePage = 0;
@@ -526,8 +503,8 @@ void updateScreensaver() {
   if (!screensaverActive &&
       now - lastActivityAt >= static_cast<uint32_t>(config.screensaverSeconds) * 1000UL) {
     screensaverActive = true;
-    eyeFrame = 0;
-    nextEyeFrameAt = now + EYE_FRAME_MS;
+    mochiFace = 0;
+    nextMochiFaceAt = now + MOCHI_FACE_MS;
     screensaverCanvasDrawn = false;
     lastClockSecond = -1;
     displayDirty = true;
@@ -542,9 +519,9 @@ void updateScreensaver() {
     }
     return;
   }
-  if (static_cast<int32_t>(now - nextEyeFrameAt) >= 0) {
-    eyeFrame = (eyeFrame + 1) % EYE_FRAME_COUNT;
-    nextEyeFrameAt = now + EYE_FRAME_MS;
+  if (static_cast<int32_t>(now - nextMochiFaceAt) >= 0) {
+    mochiFace = (mochiFace + 1) % MOCHI_FACE_COUNT;
+    nextMochiFaceAt = now + MOCHI_FACE_MS;
     displayDirty = true;
   }
 }
@@ -1020,45 +997,199 @@ void drawMetricPage(uint8_t page) {
   }
 }
 
-void drawRobotEye(int centerX, const EyePose &pose, uint16_t bg, uint16_t eyeColor, uint16_t highlight) {
-  constexpr int EYE_WIDTH = 52;
-  constexpr int EYE_CENTER_Y = 63;
-  const int top = EYE_CENTER_Y + pose.gazeY - pose.height / 2;
-  const int radius = pose.radius < pose.height / 2 ? pose.radius : pose.height / 2;
-  lcd.fillRoundRect(centerX - EYE_WIDTH / 2, top, EYE_WIDTH, pose.height, radius, eyeColor);
+void drawMochiEye(int x, int y, int width, int height, uint16_t fill) {
+  lcd.fillRoundRect(x, y, width, height, min(9, height / 2), fill);
+}
 
-  if (pose.pupilRadius == 0) return;
-  const int pupilX = centerX + pose.gazeX;
-  const int pupilY = EYE_CENTER_Y + pose.gazeY;
-  lcd.fillCircle(pupilX, pupilY, pose.pupilRadius, bg);
-  lcd.fillCircle(pupilX - 3, pupilY - 3, 3, highlight);
+void drawMochiHeart(int x, int y, uint16_t fill) {
+  lcd.fillCircle(x - 5, y - 3, 6, fill);
+  lcd.fillCircle(x + 5, y - 3, 6, fill);
+  lcd.fillTriangle(x - 11, y - 1, x + 11, y - 1, x, y + 12, fill);
+}
+
+void drawMochiStar(int x, int y, int radius, uint16_t fill) {
+  lcd.fillTriangle(x, y - radius, x - radius / 2, y + radius / 2, x + radius / 2, y + radius / 2, fill);
+  lcd.fillTriangle(x, y + radius, x - radius / 2, y - radius / 2, x + radius / 2, y - radius / 2, fill);
 }
 
 void drawRobotEyes(bool fullFrame) {
   const uint16_t bg = color(7, 13, 24);
-  const uint16_t cyan = color(82, 225, 208);
-  const uint16_t curious = color(117, 235, 190);
-  const uint16_t sleepy = color(111, 180, 255);
-  const uint16_t white = color(234, 244, 255);
+  const uint16_t white = lcd.color565(245, 248, 252);
+  const uint16_t faceInk = lcd.color565(4, 7, 12);
+  const uint16_t pink = lcd.color565(255, 105, 170);
+  const uint16_t red = lcd.color565(255, 70, 80);
+  const uint16_t blue = lcd.color565(84, 190, 255);
+  const uint16_t yellow = lcd.color565(255, 220, 90);
+  const uint16_t green = lcd.color565(120, 235, 130);
   const uint16_t line = color(30, 58, 79);
-  const EyePose &pose = EYE_SEQUENCE[eyeFrame];
-  const uint16_t eyeColor = pose.mood == 1 ? curious : pose.mood == 2 ? sleepy : cyan;
 
   if (fullFrame || !screensaverCanvasDrawn) {
     lcd.fillScreen(bg);
     lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
     lcd.setTextSize(1);
-    lcd.setTextColor(white, bg);
-    lcd.drawString("DESKBOT / IDLE", 8, 7);
+    lcd.setTextColor(color(234, 244, 255), bg);
+    lcd.drawString("DESKBOT / MOCHI", 8, 7);
     lcd.drawString("TAP TO WAKE", 51, 112);
     screensaverCanvasDrawn = true;
   } else {
-    lcd.fillRect(10, 21, 64, 84, bg);
-    lcd.fillRect(86, 21, 64, 84, bg);
+    lcd.fillRect(12, 20, 136, 84, bg);
   }
 
-  drawRobotEye(42, pose, bg, eyeColor, white);
-  drawRobotEye(118, pose, bg, eyeColor, white);
+  lcd.fillRoundRect(20, 22, 120, 78, 22, faceInk);
+  switch (mochiFace) {
+    case 0: // default
+      drawMochiEye(43, 45, 25, 29, white);
+      drawMochiEye(92, 45, 25, 29, white);
+      break;
+    case 1: // police
+      lcd.fillCircle(48, 35, 8, red);
+      lcd.fillCircle(112, 35, 8, blue);
+      drawMochiEye(43, 48, 24, 25, white);
+      drawMochiEye(93, 48, 24, 25, white);
+      break;
+    case 2: // smile
+      lcd.drawFastHLine(45, 54, 20, white);
+      lcd.drawFastHLine(95, 54, 20, white);
+      lcd.fillRoundRect(61, 68, 38, 18, 8, white);
+      lcd.fillRoundRect(68, 68, 24, 9, 4, faceInk);
+      break;
+    case 3: // pong
+      lcd.fillRoundRect(47, 45, 7, 28, 3, white);
+      lcd.fillRoundRect(106, 45, 7, 28, 3, white);
+      lcd.drawFastVLine(79, 48, 22, white);
+      lcd.drawFastVLine(81, 76, 10, white);
+      break;
+    case 4: // crying
+      drawMochiEye(43, 45, 25, 25, white);
+      drawMochiEye(92, 45, 25, 25, white);
+      lcd.fillCircle(55, 78, 7, blue);
+      lcd.fillTriangle(48, 78, 62, 78, 55, 92, blue);
+      lcd.fillCircle(104, 78, 7, blue);
+      lcd.fillTriangle(97, 78, 111, 78, 104, 92, blue);
+      break;
+    case 5: // stars
+      drawMochiStar(55, 59, 17, yellow);
+      drawMochiStar(105, 59, 17, yellow);
+      break;
+    case 6: // title
+      lcd.setTextSize(2);
+      lcd.setTextColor(white, faceInk);
+      lcd.drawString("MOCHI", 47, 54);
+      break;
+    case 7: // raspberry
+      lcd.drawLine(43, 48, 66, 59, white);
+      lcd.drawLine(66, 48, 43, 59, white);
+      lcd.drawLine(94, 48, 117, 59, white);
+      lcd.drawLine(117, 48, 94, 59, white);
+      lcd.fillRoundRect(67, 68, 26, 16, 8, red);
+      lcd.fillCircle(80, 80, 4, pink);
+      break;
+    case 8: // revs
+      lcd.drawCircle(55, 63, 18, white);
+      lcd.drawCircle(105, 63, 18, white);
+      lcd.drawLine(55, 63, 65, 53, red);
+      lcd.drawLine(105, 63, 115, 55, yellow);
+      lcd.drawFastHLine(44, 84, 22, blue);
+      lcd.drawFastHLine(94, 84, 22, blue);
+      break;
+    case 9: // glitch
+      lcd.fillRect(38, 43, 35, 5, red);
+      lcd.fillRect(87, 72, 35, 5, blue);
+      drawMochiEye(45, 53, 20, 18, white);
+      drawMochiEye(96, 53, 20, 18, white);
+      lcd.fillRect(70, 48, 18, 4, pink);
+      break;
+    case 10: // Dasai
+      lcd.setTextSize(2);
+      lcd.setTextColor(red, faceInk);
+      lcd.drawString("DASAI!", 43, 54);
+      break;
+    case 11: // upside down
+      drawMochiEye(43, 66, 25, 22, white);
+      drawMochiEye(92, 66, 25, 22, white);
+      lcd.drawFastHLine(63, 43, 34, pink);
+      break;
+    case 12: // sleepy
+      lcd.drawLine(43, 56, 67, 49, white);
+      lcd.drawLine(93, 49, 117, 56, white);
+      lcd.fillRoundRect(72, 69, 16, 9, 4, blue);
+      lcd.fillCircle(80, 80, 3, white);
+      break;
+    case 13: // sakura
+      drawMochiEye(43, 45, 25, 29, white);
+      drawMochiEye(92, 45, 25, 29, white);
+      lcd.fillCircle(35, 43, 4, pink);
+      lcd.fillCircle(126, 44, 4, pink);
+      lcd.fillCircle(39, 84, 4, pink);
+      lcd.fillCircle(121, 84, 4, pink);
+      break;
+    case 14: // distracted
+      drawMochiEye(42, 45, 26, 29, white);
+      drawMochiEye(94, 49, 22, 25, white);
+      lcd.fillCircle(62, 57, 5, faceInk);
+      lcd.fillCircle(98, 60, 5, faceInk);
+      break;
+    case 15: // turbo
+      lcd.fillCircle(55, 62, 18, white);
+      lcd.fillCircle(105, 62, 18, white);
+      lcd.fillCircle(55, 62, 10, faceInk);
+      lcd.fillCircle(105, 62, 10, faceInk);
+      lcd.drawLine(43, 62, 67, 62, blue);
+      lcd.drawLine(93, 62, 117, 62, blue);
+      break;
+    case 16: // rainbow
+      lcd.fillRoundRect(41, 44, 25, 30, 9, pink);
+      lcd.fillRoundRect(68, 44, 25, 30, 9, yellow);
+      lcd.fillRoundRect(95, 44, 25, 30, 9, green);
+      lcd.fillRoundRect(68, 78, 24, 6, 3, yellow);
+      break;
+    case 17: // laugh
+      lcd.drawLine(43, 48, 66, 69, white);
+      lcd.drawLine(66, 48, 43, 69, white);
+      lcd.drawLine(94, 48, 117, 69, white);
+      lcd.drawLine(117, 48, 94, 69, white);
+      lcd.fillRoundRect(63, 68, 34, 20, 9, red);
+      lcd.fillRoundRect(70, 68, 20, 8, 4, white);
+      break;
+    case 18: // sneeze
+      lcd.drawLine(43, 56, 66, 50, white);
+      lcd.drawLine(94, 50, 117, 56, white);
+      drawMochiStar(80, 77, 8, blue);
+      lcd.drawFastHLine(39, 77, 15, yellow);
+      lcd.drawFastHLine(106, 77, 15, yellow);
+      break;
+    case 19: // yawn
+      lcd.drawFastHLine(45, 55, 21, white);
+      lcd.drawFastHLine(94, 55, 21, white);
+      lcd.fillCircle(80, 75, 14, white);
+      lcd.fillCircle(80, 78, 8, red);
+      break;
+    case 20: // cookie
+      drawMochiEye(44, 45, 24, 28, white);
+      drawMochiEye(92, 45, 24, 28, white);
+      lcd.fillCircle(80, 78, 13, yellow);
+      lcd.fillCircle(75, 74, 2, faceInk);
+      lcd.fillCircle(84, 82, 2, faceInk);
+      lcd.fillCircle(87, 73, 2, faceInk);
+      break;
+    case 21: // love
+      drawMochiHeart(55, 58, red);
+      drawMochiHeart(105, 58, red);
+      lcd.fillCircle(80, 79, 6, pink);
+      break;
+    case 22: // smirk
+      drawMochiEye(43, 48, 24, 22, white);
+      lcd.drawFastHLine(96, 53, 22, white);
+      lcd.drawLine(67, 78, 80, 72, white);
+      lcd.drawLine(80, 72, 97, 78, white);
+      break;
+    default: // squint / angry
+      lcd.drawLine(42, 54, 66, 62, white);
+      lcd.drawLine(94, 62, 118, 54, white);
+      lcd.drawLine(43, 43, 65, 48, red);
+      lcd.drawLine(95, 48, 117, 43, red);
+      break;
+  }
 }
 
 void drawDigitalClockScreensaver(bool fullFrame) {

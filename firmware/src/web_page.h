@@ -102,10 +102,10 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>Focus work minutes<input type="number" min="1" max="120" name="focus_work" value="{{FOCUS_WORK}}" required></label>
           <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
           <label>Idle timeout seconds<input type="number" min="0" max="3600" name="screensaver_seconds" value="{{SCREENSAVER_SECONDS}}" required></label>
-          <label>Screensaver mode<select name="screensaver_mode"><option value="clock" {{SCREEN_MODE_CLOCK}}>Digital clock</option><option value="eyes" {{SCREEN_MODE_EYES}}>Robot eyes</option></select></label>
+          <label>Screensaver mode<select name="screensaver_mode"><option value="clock" {{SCREEN_MODE_CLOCK}}>Digital clock</option><option value="eyes" {{SCREEN_MODE_EYES}}>Dasai Mochi face gallery</option></select></label>
           <label>Theme<select name="theme"><option value="dark" {{THEME_DARK}}>Dark mode</option><option value="light" {{THEME_LIGHT}}>Light mode</option></select></label>
         </div>
-        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Theme applies to web UI and LCD after restart. Set idle timeout to 0 to disable screensaver.</p>
+        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Dasai Mochi mode cycles 24 face expressions. Theme applies to web UI and LCD after restart. Set idle timeout to 0 to disable screensaver.</p>
       </fieldset>
       <fieldset>
         <legend>dashboard rows</legend>

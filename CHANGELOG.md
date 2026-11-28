@@ -21,6 +21,9 @@
 - Added persisted Dark/Light theme selection in `firmware/src/main.cpp` and `firmware/src/web_page.h`; the selected palette applies to both web UI and LCD, with Dark as the default.
 - Bumped firmware version to `0.3.7`.
 - Evidence: both PlatformIO environments built `SUCCESS` at 1,319,407 / 1,572,864 bytes (83.9% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.7` with `theme:"dark"`; live web UI rendered Theme options with zero unresolved placeholders.
+- Replaced the basic robot-eye screensaver with a 24-expression Dasai Mochi-inspired face gallery: smile, crying, stars, police, raspberry, glitch, sleepy, sakura, rainbow, laugh, sneeze, yawn, cookie, love, smirk, and angry variants.
+- Bumped firmware version to `0.3.8`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,323,311 / 1,572,864 bytes (84.1% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.8`; live web UI rendered `Dasai Mochi face gallery` with zero unresolved placeholders.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.
