@@ -11,7 +11,13 @@
 - Research references: FluxGarage RoboEyes (smooth transitions, moods, blink/idle), playfultechnology/esp32-eyes (dynamic Cozmo-style expressions), and desk-buddy social/video builds with touch and emotion reactions. No new dependency or hardware required.
 - Added selectable screensaver modes in `firmware/src/main.cpp` and `firmware/src/web_page.h`: digital clock is now the default; robot-eye animation remains available. Clock redraws only its content area once per second.
 - Bumped firmware version to `0.3.3`.
-- Evidence: both PlatformIO environments built `SUCCESS` at 1,315,927 / 1,572,864 bytes (83.7% flash) and 58,056 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; `/api/status` returned firmware `0.3.3` with `screensaver_mode:"clock"`; settings page had zero unresolved placeholders and both mode options.
+- Added standalone web UI restart control and device-side YouTube diagnostics in firmware `0.3.4`.
+- Evidence: firmware `0.3.4` built and OTA upload succeeded; device status then reported `youtube_valid:false`, exposing the ESP32 request failure instead of silently showing an empty widget.
+- Switched YouTube API requests to the official `youtube.googleapis.com` host and added HTTP/JSON failure diagnostics to isolate ESP32-only request failures.
+- Bumped firmware version to `0.3.5`.
+- Fixed ESP32 YouTube JSON parsing by forcing HTTP/1.0 in `fetchJson`, avoiding Google's chunked transfer response that returned HTTP 200 but failed ArduinoJson parsing.
+- Bumped firmware version to `0.3.6`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,317,939 / 1,572,864 bytes (83.8% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.6` with `youtube_valid:true`, `youtube_subscribers:7`, `youtube_views:3994`, `youtube_likes_valid:true`, and `youtube_likes:5`; live web UI contains `Restart device`.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.3";
+constexpr char FIRMWARE_VERSION[] = "0.3.6";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -67,7 +67,7 @@ struct Metrics {
   uint64_t youtubeViews = 0;
   uint64_t youtubeLatestLikes = 0;
   bool youtubeLatestLikesValid = false;
-
+  String youtubeError;
   bool aiValid = false;
   double aiDailyCost = 0;
 
@@ -102,6 +102,8 @@ struct Metrics {
 Config config;
 Metrics metrics;
 WebServer server(80);
+int lastFetchStatus = 0;
+String lastFetchFailure;
 deskbot::Display lcd;
 String apSsid;
 bool setupMode = false;
@@ -297,21 +299,30 @@ String urlEncode(const String &input) {
 
 // shortcut: certificate pinning omitted, upgrade before deploying on untrusted Wi-Fi.
 bool fetchJson(const String &url, JsonDocument &document, const String &bearer = "") {
+  lastFetchStatus = 0;
+  lastFetchFailure = "";
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
-  if (!http.begin(client, url)) return false;
+  if (!http.begin(client, url)) {
+    lastFetchFailure = "begin";
+    return false;
+  }
   http.setTimeout(7000);
+  http.useHTTP10(true);
   http.addHeader("Accept", "application/json");
   if (!bearer.isEmpty()) http.addHeader("Authorization", "Bearer " + bearer);
 
   const int status = http.GET();
+  lastFetchStatus = status;
   if (status != HTTP_CODE_OK) {
+    lastFetchFailure = "http";
     http.end();
     return false;
   }
   const DeserializationError error = deserializeJson(document, http.getStream());
   http.end();
+  if (error) lastFetchFailure = "json";
   return !error;
 }
 
@@ -562,7 +573,11 @@ void fetchBitcoin() {
 }
 
 void fetchYouTube() {
+  metrics.youtubeValid = false;
+  metrics.youtubeLatestLikesValid = false;
+  metrics.youtubeError = "";
   if (config.youtubeKey.isEmpty() || config.youtubeChannel.isEmpty()) {
+    metrics.youtubeError = "not configured";
     metrics.lastError = "YouTube not configured";
     return;
   }
@@ -575,15 +590,17 @@ void fetchYouTube() {
   }
 
   JsonDocument channelDocument;
-  const String channelUrl = "https://www.googleapis.com/youtube/v3/channels?part=statistics,contentDetails" +
+  const String channelUrl = "https://youtube.googleapis.com/youtube/v3/channels?part=statistics,contentDetails" +
                             selector + "&key=" + urlEncode(config.youtubeKey);
   if (!fetchJson(channelUrl, channelDocument)) {
+    metrics.youtubeError = "channel " + lastFetchFailure + " " + String(lastFetchStatus);
     metrics.lastError = "YouTube channel failed";
     return;
   }
 
   JsonArray items = channelDocument["items"].as<JsonArray>();
   if (items.isNull() || items.size() == 0) {
+    metrics.youtubeError = "channel missing";
     metrics.lastError = "YouTube channel missing";
     return;
   }
@@ -595,23 +612,41 @@ void fetchYouTube() {
   metrics.youtubeValid = true;
 
   const String uploads = channel["contentDetails"]["relatedPlaylists"]["uploads"].as<String>();
-  if (uploads.isEmpty()) return;
+  if (uploads.isEmpty()) {
+    metrics.youtubeError = "uploads playlist missing";
+    return;
+  }
 
   JsonDocument playlistDocument;
-  const String playlistUrl = "https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=" +
+  const String playlistUrl = "https://youtube.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=" +
                              urlEncode(uploads) + "&maxResults=1&key=" + urlEncode(config.youtubeKey);
-  if (!fetchJson(playlistUrl, playlistDocument)) return;
+  if (!fetchJson(playlistUrl, playlistDocument)) {
+    metrics.youtubeError = "latest video request failed";
+    return;
+  }
   JsonArray playlistItems = playlistDocument["items"].as<JsonArray>();
-  if (playlistItems.isNull() || playlistItems.size() == 0) return;
+  if (playlistItems.isNull() || playlistItems.size() == 0) {
+    metrics.youtubeError = "latest video missing";
+    return;
+  }
 
   const String videoId = playlistItems[0]["contentDetails"]["videoId"].as<String>();
-  if (videoId.isEmpty()) return;
+  if (videoId.isEmpty()) {
+    metrics.youtubeError = "latest video id missing";
+    return;
+  }
   JsonDocument videoDocument;
-  const String videoUrl = "https://www.googleapis.com/youtube/v3/videos?part=statistics&id=" +
+  const String videoUrl = "https://youtube.googleapis.com/youtube/v3/videos?part=statistics&id=" +
                           urlEncode(videoId) + "&key=" + urlEncode(config.youtubeKey);
-  if (!fetchJson(videoUrl, videoDocument)) return;
+  if (!fetchJson(videoUrl, videoDocument)) {
+    metrics.youtubeError = "latest video stats failed";
+    return;
+  }
   JsonArray videos = videoDocument["items"].as<JsonArray>();
-  if (videos.isNull() || videos.size() == 0) return;
+  if (videos.isNull() || videos.size() == 0) {
+    metrics.youtubeError = "latest video stats missing";
+    return;
+  }
   metrics.youtubeLatestLikes = jsonCount(videos[0]["statistics"]["likeCount"]);
   metrics.youtubeLatestLikesValid = true;
 }
@@ -1193,6 +1228,12 @@ void handleSave() {
   ESP.restart();
 }
 
+void handleRestart() {
+  server.send(200, "text/plain; charset=utf-8", "Restarting DeskBot...");
+  delay(300);
+  ESP.restart();
+}
+
 void handleStatus() {
   String json = "{\"version\":\"" + String(FIRMWARE_VERSION) +
                 "\",\"wifi\":\"" + (setupMode ? "setup" : "connected") +
@@ -1204,6 +1245,14 @@ void handleStatus() {
                 ",\"btc_change\":" + String(metrics.btcChange, 2) +
                 ",\"currency\":\"" + config.currency + "\"" +
                 ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" : "eyes") + "\"" +
+                ",\"youtube_valid\":" + (metrics.youtubeValid ? "true" : "false") +
+                ",\"youtube_subscribers\":" + String(metrics.youtubeSubscribers) +
+                ",\"youtube_views\":" + String(metrics.youtubeViews) +
+                ",\"youtube_likes_valid\":" + (metrics.youtubeLatestLikesValid ? "true" : "false") +
+                ",\"youtube_likes\":" + String(metrics.youtubeLatestLikes) +
+                ",\"youtube_error\":\"" + metrics.youtubeError + "\"" +
+                ",\"http_status\":" + String(lastFetchStatus) +
+                ",\"http_error\":\"" + lastFetchFailure + "\"" +
                 ",\"last_error\":\"" + metrics.lastError + "\"}";
   server.send(200, "application/json", json);
 }
@@ -1211,6 +1260,7 @@ void handleStatus() {
 void setupRoutes() {
   server.on("/", HTTP_GET, handleSettings);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/restart", HTTP_POST, handleRestart);
   server.on("/api/status", HTTP_GET, handleStatus);
   const char *headerKeys[] = {"X-DeskBot-Token"};
   server.collectHeaders(headerKeys, 1);

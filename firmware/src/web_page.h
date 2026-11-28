@@ -124,7 +124,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
         <p class="hint">Screensaver default: digital clock. Choose Robot eyes or Digital clock above. Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
       </fieldset>
 
-      <div class="actions"><button type="submit">Save changes &amp; restart</button></div>
+      <div class="actions"><button type="submit">Save changes &amp; restart</button><button id="restart" class="secondary" type="button" onclick="restartDevice()">Restart device</button></div>
     </form>
     <footer>DeskBot firmware · {{AP_SSID}} · configuration stays on device</footer>
   </main>
@@ -139,7 +139,13 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
         out.textContent='Koordinat terisi dari browser.';
       },function(){out.textContent='Gagal membaca lokasi; isi latitude/longitude manual.';});
     }
-  </script>
+    function restartDevice(){
+      const button=document.getElementById('restart');
+      button.disabled=true;
+      button.textContent='Restarting…';
+      fetch('/restart',{method:'POST'}).catch(function(){});
+    }
+</script>
 </body>
 </html>
 )HTML";
