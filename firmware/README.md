@@ -38,7 +38,8 @@ Pages can be enabled, disabled, and reordered from the device settings page. TTP
 LCD is physically rotated left 90 degrees; firmware uses `lcd.setRotation(3)`.
 Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice. After the configured idle timeout, the LCD shows the selected screensaver; touch wakes it back to Home.
 Screensaver defaults to a digital clock with large HH:MM, seconds, date, and partial updates each second. Settings can switch to the 24-frame Cozmo/RoboEyes-inspired eye sequence with smooth gaze, blink, curious, and sleepy poses. Set idle timeout to `0` to disable screensaver.
-Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports BTC and YouTube validity, counts, errors, `screensaver_mode`, and `last_error` for diagnosis. YouTube requests use the official `youtube.googleapis.com` host and HTTP/1.0 to avoid chunked-response parser failures on ESP32. The web UI has a standalone **Restart device** button; saving settings also restarts the device.
+Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports BTC and YouTube validity, counts, errors, `screensaver_mode`, `theme`, and `last_error` for diagnosis. YouTube requests use the official `youtube.googleapis.com` host and HTTP/1.0 to avoid chunked-response parser failures on ESP32. The web UI has a standalone **Restart device** button; saving settings also restarts the device.
+Theme setting applies to both web UI and LCD. Dark mode is default; Light mode uses a high-contrast light palette. Changing it requires Save changes & restart.
 
 ## Build and upload
 

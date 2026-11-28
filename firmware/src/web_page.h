@@ -11,6 +11,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
   <title>DeskBot / Setup</title>
   <style>
     :root{color-scheme:dark;--bg:#09111c;--panel:#101d2b;--panel2:#142638;--ink:#eaf4ff;--muted:#8ca4b8;--line:#27445a;--cyan:#52e1d0;--amber:#f7bd55;--red:#ff7777}
+    body.light{color-scheme:light;--bg:#f5f8fc;--panel:#ffffff;--panel2:#e8eef3;--ink:#182330;--muted:#5c6c78;--line:#becdd7;--cyan:#007e70;--amber:#a76600;--red:#b32828}
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
     body:before{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 49.8%,rgba(82,225,208,.035) 50%,transparent 50.2%),linear-gradient(0deg,transparent 49.8%,rgba(82,225,208,.035) 50%,transparent 50.2%);background-size:32px 32px}
@@ -25,7 +26,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
     .readout small{display:block;color:var(--muted);font:11px ui-monospace,SFMono-Regular,Consolas,monospace;margin-bottom:5px}
     .readout strong{font:16px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--cyan);word-break:break-word}
     form{display:grid;gap:14px}
-    fieldset{border:1px solid var(--line);background:rgba(16,29,43,.92);margin:0;padding:17px}
+    fieldset{border:1px solid var(--line);background:var(--panel);margin:0;padding:17px}
     legend{padding:0 8px;color:var(--amber);font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
     .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 15px}
     label{display:grid;gap:6px;color:var(--muted);font-size:13px}
@@ -36,6 +37,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
     .check input{width:auto;accent-color:var(--cyan)}
     .hint{color:var(--muted);font-size:12px;margin:11px 0 0}
     .warning{border-left:3px solid var(--red);padding:10px 12px;background:rgba(255,119,119,.08);color:#ffc4c4;font-size:12px}
+    body.light .warning{color:#7a1c1c}
     .actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
     button{border:0;background:var(--cyan);color:#06201f;padding:12px 16px;font:700 14px ui-monospace,SFMono-Regular,Consolas,monospace;cursor:pointer;border-radius:2px}
     button.secondary{background:var(--panel2);color:var(--cyan);border:1px solid var(--line)}
@@ -44,7 +46,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
     @media(max-width:620px){header{display:block}.tag{text-align:left;margin-top:14px}.status,.grid,.checkgrid{grid-template-columns:1fr}}
   </style>
 </head>
-<body>
+<body class="{{THEME_CLASS}}">
   <main class="wrap">
     <header>
       <div><div class="eyebrow">DESKBOT / LOCAL CONTROL SURFACE</div><h1>Configure<br>your desk.</h1></div>
@@ -101,8 +103,9 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
           <label>Idle timeout seconds<input type="number" min="0" max="3600" name="screensaver_seconds" value="{{SCREENSAVER_SECONDS}}" required></label>
           <label>Screensaver mode<select name="screensaver_mode"><option value="clock" {{SCREEN_MODE_CLOCK}}>Digital clock</option><option value="eyes" {{SCREEN_MODE_EYES}}>Robot eyes</option></select></label>
+          <label>Theme<select name="theme"><option value="dark" {{THEME_DARK}}>Dark mode</option><option value="light" {{THEME_LIGHT}}>Light mode</option></select></label>
         </div>
-        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Set idle timeout to 0 to disable screensaver.</p>
+        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Theme applies to web UI and LCD after restart. Set idle timeout to 0 to disable screensaver.</p>
       </fieldset>
       <fieldset>
         <legend>dashboard rows</legend>

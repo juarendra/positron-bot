@@ -18,6 +18,9 @@
 - Fixed ESP32 YouTube JSON parsing by forcing HTTP/1.0 in `fetchJson`, avoiding Google's chunked transfer response that returned HTTP 200 but failed ArduinoJson parsing.
 - Bumped firmware version to `0.3.6`.
 - Evidence: both PlatformIO environments built `SUCCESS` at 1,317,939 / 1,572,864 bytes (83.8% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.6` with `youtube_valid:true`, `youtube_subscribers:7`, `youtube_views:3994`, `youtube_likes_valid:true`, and `youtube_likes:5`; live web UI contains `Restart device`.
+- Added persisted Dark/Light theme selection in `firmware/src/main.cpp` and `firmware/src/web_page.h`; the selected palette applies to both web UI and LCD, with Dark as the default.
+- Bumped firmware version to `0.3.7`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,319,407 / 1,572,864 bytes (83.9% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.7` with `theme:"dark"`; live web UI rendered Theme options with zero unresolved placeholders.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

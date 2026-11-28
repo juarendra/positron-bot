@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.6";
+constexpr char FIRMWARE_VERSION[] = "0.3.7";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -55,6 +55,7 @@ struct Config {
   uint16_t screensaverSeconds = 60;
   uint8_t screensaverMode = SCREENSAVER_CLOCK;
   bool showScreensaver = true;
+  bool darkMode = true;
 };
 
 struct Metrics {
@@ -158,6 +159,19 @@ void drawRobotEyes(bool fullFrame);
 void drawDigitalClockScreensaver(bool fullFrame);
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
+  if (!config.darkMode) {
+    if (r == 9 && g == 17 && b == 28) return lcd.color565(245, 248, 252);
+    if (r == 7 && g == 13 && b == 24) return lcd.color565(245, 248, 252);
+    if (r == 82 && g == 225 && b == 208) return lcd.color565(0, 137, 123);
+    if (r == 140 && g == 164 && b == 184) return lcd.color565(92, 108, 120);
+    if (r == 234 && g == 244 && b == 255) return lcd.color565(24, 35, 48);
+    if (r == 247 && g == 189 && b == 85) return lcd.color565(171, 102, 0);
+    if (r == 255 && g == 119 && b == 119) return lcd.color565(190, 40, 40);
+    if (r == 39 && g == 68 && b == 90) return lcd.color565(190, 205, 215);
+    if (r == 117 && g == 235 && b == 190) return lcd.color565(0, 125, 84);
+    if (r == 111 && g == 180 && b == 255) return lcd.color565(24, 94, 170);
+    if (r == 30 && g == 58 && b == 79) return lcd.color565(190, 205, 215);
+  }
   return lcd.color565(r, g, b);
 }
 
@@ -242,6 +256,7 @@ void loadConfig() {
   config.screensaverSeconds = prefs.getUShort("screen_secs", 60);
   config.screensaverMode = prefs.getUChar("screen_mode", SCREENSAVER_CLOCK);
   config.showScreensaver = prefs.getBool("screensaver", true);
+  config.darkMode = prefs.getBool("dark_mode", true);
   prefs.end();
   normalizeConfig();
 }
@@ -277,6 +292,7 @@ void saveConfig() {
   prefs.putUShort("screen_secs", config.screensaverSeconds);
   prefs.putUChar("screen_mode", config.screensaverMode);
   prefs.putBool("screensaver", config.showScreensaver);
+  prefs.putBool("dark_mode", config.darkMode);
   prefs.end();
 }
 
@@ -1168,6 +1184,9 @@ String settingsPage() {
   page.replace("{{SCREENSAVER_SECONDS}}", String(config.screensaverSeconds));
   page.replace("{{SCREEN_MODE_CLOCK}}", config.screensaverMode == SCREENSAVER_CLOCK ? "selected" : "");
   page.replace("{{SCREEN_MODE_EYES}}", config.screensaverMode == SCREENSAVER_EYES ? "selected" : "");
+  page.replace("{{THEME_DARK}}", config.darkMode ? "selected" : "");
+  page.replace("{{THEME_LIGHT}}", config.darkMode ? "" : "selected");
+  page.replace("{{THEME_CLASS}}", config.darkMode ? "" : "light");
   page.replace("{{SHOW_SCREENSAVER}}", checked(config.showScreensaver));
   page.replace("{{CUR_USD}}", config.currency == "usd" ? "selected" : "");
   page.replace("{{CUR_IDR}}", config.currency == "idr" ? "selected" : "");
@@ -1210,6 +1229,7 @@ void handleSave() {
   if (server.hasArg("screensaver_mode")) {
     config.screensaverMode = server.arg("screensaver_mode") == "eyes" ? SCREENSAVER_EYES : SCREENSAVER_CLOCK;
   }
+  if (server.hasArg("theme")) config.darkMode = server.arg("theme") != "light";
   config.showBtc = server.hasArg("show_btc");
   config.showYoutube = server.hasArg("show_youtube");
   config.showAi = server.hasArg("show_ai");
@@ -1245,6 +1265,7 @@ void handleStatus() {
                 ",\"btc_change\":" + String(metrics.btcChange, 2) +
                 ",\"currency\":\"" + config.currency + "\"" +
                 ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" : "eyes") + "\"" +
+                ",\"theme\":\"" + String(config.darkMode ? "dark" : "light") + "\"" +
                 ",\"youtube_valid\":" + (metrics.youtubeValid ? "true" : "false") +
                 ",\"youtube_subscribers\":" + String(metrics.youtubeSubscribers) +
                 ",\"youtube_views\":" + String(metrics.youtubeViews) +
