@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.2";
+constexpr char FIRMWARE_VERSION[] = "0.3.3";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -21,6 +21,8 @@ constexpr uint32_t TOUCH_DEBOUNCE_MS = 70;
 constexpr uint32_t TOUCH_LONG_PRESS_MS = 700;
 constexpr uint32_t PET_FRAME_MS = 2500;
 constexpr uint8_t PAGE_COUNT = 10;
+constexpr uint8_t SCREENSAVER_EYES = 0;
+constexpr uint8_t SCREENSAVER_CLOCK = 1;
 constexpr uint32_t EYE_FRAME_MS = 140;
 constexpr uint8_t EYE_FRAME_COUNT = 24;
 
@@ -51,6 +53,7 @@ struct Config {
   bool showRemote = true;
   bool showNotice = true;
   uint16_t screensaverSeconds = 60;
+  uint8_t screensaverMode = SCREENSAVER_CLOCK;
   bool showScreensaver = true;
 };
 
@@ -121,7 +124,8 @@ uint32_t lastActivityAt = 0;
 uint32_t nextEyeFrameAt = 0;
 uint8_t eyeFrame = 0;
 bool screensaverActive = false;
-bool eyeCanvasDrawn = false;
+bool screensaverCanvasDrawn = false;
+int lastClockSecond = -1;
 bool wokeFromScreensaver = false;
 
 struct EyePose {
@@ -149,6 +153,7 @@ constexpr EyePose EYE_SEQUENCE[EYE_FRAME_COUNT] = {
 };
 
 void drawRobotEyes(bool fullFrame);
+void drawDigitalClockScreensaver(bool fullFrame);
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
   return lcd.color565(r, g, b);
@@ -190,7 +195,7 @@ void normalizeConfig() {
   if (config.focusWorkMinutes < 1 || config.focusWorkMinutes > 120) config.focusWorkMinutes = 25;
   if (config.focusBreakMinutes < 1 || config.focusBreakMinutes > 60) config.focusBreakMinutes = 5;
   if (config.screensaverSeconds > 3600) config.screensaverSeconds = 60;
-
+  if (config.screensaverMode > SCREENSAVER_CLOCK) config.screensaverMode = SCREENSAVER_CLOCK;
   String cleaned;
   bool seen[PAGE_COUNT] = {};
   for (size_t i = 0; i < config.pageOrder.length(); ++i) {
@@ -233,6 +238,7 @@ void loadConfig() {
   config.showRemote = prefs.getBool("show_remote", true);
   config.showNotice = prefs.getBool("show_notice", true);
   config.screensaverSeconds = prefs.getUShort("screen_secs", 60);
+  config.screensaverMode = prefs.getUChar("screen_mode", SCREENSAVER_CLOCK);
   config.showScreensaver = prefs.getBool("screensaver", true);
   prefs.end();
   normalizeConfig();
@@ -267,6 +273,7 @@ void saveConfig() {
   prefs.putBool("show_remote", config.showRemote);
   prefs.putBool("show_notice", config.showNotice);
   prefs.putUShort("screen_secs", config.screensaverSeconds);
+  prefs.putUChar("screen_mode", config.screensaverMode);
   prefs.putBool("screensaver", config.showScreensaver);
   prefs.end();
 }
@@ -401,7 +408,8 @@ void wakeScreensaver() {
   screensaverActive = false;
   eyeFrame = 0;
   nextEyeFrameAt = 0;
-  eyeCanvasDrawn = false;
+  screensaverCanvasDrawn = false;
+  lastClockSecond = -1;
   activePage = 0;
   displayDirty = true;
 }
@@ -493,10 +501,21 @@ void updateScreensaver() {
     screensaverActive = true;
     eyeFrame = 0;
     nextEyeFrameAt = now + EYE_FRAME_MS;
-    eyeCanvasDrawn = false;
+    screensaverCanvasDrawn = false;
+    lastClockSecond = -1;
     displayDirty = true;
   }
-  if (screensaverActive && static_cast<int32_t>(now - nextEyeFrameAt) >= 0) {
+  if (!screensaverActive) return;
+  if (config.screensaverMode == SCREENSAVER_CLOCK) {
+    struct tm localTime;
+    const int second = getLocalTime(&localTime, 10) ? localTime.tm_sec : (now / 1000UL) % 60;
+    if (second != lastClockSecond) {
+      lastClockSecond = second;
+      displayDirty = true;
+    }
+    return;
+  }
+  if (static_cast<int32_t>(now - nextEyeFrameAt) >= 0) {
     eyeFrame = (eyeFrame + 1) % EYE_FRAME_COUNT;
     nextEyeFrameAt = now + EYE_FRAME_MS;
     displayDirty = true;
@@ -974,14 +993,14 @@ void drawRobotEyes(bool fullFrame) {
   const EyePose &pose = EYE_SEQUENCE[eyeFrame];
   const uint16_t eyeColor = pose.mood == 1 ? curious : pose.mood == 2 ? sleepy : cyan;
 
-  if (fullFrame || !eyeCanvasDrawn) {
+  if (fullFrame || !screensaverCanvasDrawn) {
     lcd.fillScreen(bg);
     lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
     lcd.setTextSize(1);
     lcd.setTextColor(white, bg);
     lcd.drawString("DESKBOT / IDLE", 8, 7);
     lcd.drawString("TAP TO WAKE", 51, 112);
-    eyeCanvasDrawn = true;
+    screensaverCanvasDrawn = true;
   } else {
     lcd.fillRect(10, 21, 64, 84, bg);
     lcd.fillRect(86, 21, 64, 84, bg);
@@ -991,9 +1010,56 @@ void drawRobotEyes(bool fullFrame) {
   drawRobotEye(118, pose, bg, eyeColor, white);
 }
 
+void drawDigitalClockScreensaver(bool fullFrame) {
+  const uint16_t bg = color(7, 13, 24);
+  const uint16_t cyan = color(82, 225, 208);
+  const uint16_t white = color(234, 244, 255);
+  const uint16_t muted = color(140, 164, 184);
+  const uint16_t line = color(30, 58, 79);
+  String timeText = "--:--";
+  String secondText = "--";
+  String dateText = "TIME NOT SYNCED";
+  struct tm localTime;
+  if (getLocalTime(&localTime, 10)) {
+    char timeBuffer[6];
+    char secondBuffer[3];
+    char dateBuffer[16];
+    strftime(timeBuffer, sizeof(timeBuffer), "%H:%M", &localTime);
+    strftime(secondBuffer, sizeof(secondBuffer), "%S", &localTime);
+    strftime(dateBuffer, sizeof(dateBuffer), "%a %d %b", &localTime);
+    timeText = timeBuffer;
+    secondText = secondBuffer;
+    dateText = dateBuffer;
+  }
+
+  if (fullFrame || !screensaverCanvasDrawn) {
+    lcd.fillScreen(bg);
+    lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
+    lcd.setTextSize(1);
+    lcd.setTextColor(white, bg);
+    lcd.drawString("DESKBOT / CLOCK", 8, 7);
+    lcd.drawString("TAP TO WAKE", 51, 112);
+    screensaverCanvasDrawn = true;
+  } else {
+    lcd.fillRect(8, 25, 144, 68, bg);
+  }
+
+  lcd.setTextColor(cyan, bg);
+  lcd.setTextSize(4);
+  lcd.drawString(timeText, 20, 34);
+  lcd.setTextColor(white, bg);
+  lcd.setTextSize(2);
+  lcd.drawString(":" + secondText, 119, 82);
+  lcd.setTextSize(1);
+  lcd.setTextColor(muted, bg);
+  lcd.drawString(dateText, 49, 91);
+}
+
 void drawActivePage() {
-  if (screensaverActive) drawRobotEyes(!eyeCanvasDrawn);
-  else if (activePage == 0) drawDashboard();
+  if (screensaverActive) {
+    if (config.screensaverMode == SCREENSAVER_CLOCK) drawDigitalClockScreensaver(!screensaverCanvasDrawn);
+    else drawRobotEyes(!screensaverCanvasDrawn);
+  } else if (activePage == 0) drawDashboard();
   else drawMetricPage(activePage);
 }
 
@@ -1065,6 +1131,8 @@ String settingsPage() {
   page.replace("{{FOCUS_WORK}}", String(config.focusWorkMinutes));
   page.replace("{{FOCUS_BREAK}}", String(config.focusBreakMinutes));
   page.replace("{{SCREENSAVER_SECONDS}}", String(config.screensaverSeconds));
+  page.replace("{{SCREEN_MODE_CLOCK}}", config.screensaverMode == SCREENSAVER_CLOCK ? "selected" : "");
+  page.replace("{{SCREEN_MODE_EYES}}", config.screensaverMode == SCREENSAVER_EYES ? "selected" : "");
   page.replace("{{SHOW_SCREENSAVER}}", checked(config.showScreensaver));
   page.replace("{{CUR_USD}}", config.currency == "usd" ? "selected" : "");
   page.replace("{{CUR_IDR}}", config.currency == "idr" ? "selected" : "");
@@ -1104,6 +1172,9 @@ void handleSave() {
   if (server.hasArg("focus_work")) config.focusWorkMinutes = static_cast<uint8_t>(server.arg("focus_work").toInt());
   if (server.hasArg("focus_break")) config.focusBreakMinutes = static_cast<uint8_t>(server.arg("focus_break").toInt());
   if (server.hasArg("screensaver_seconds")) config.screensaverSeconds = static_cast<uint16_t>(server.arg("screensaver_seconds").toInt());
+  if (server.hasArg("screensaver_mode")) {
+    config.screensaverMode = server.arg("screensaver_mode") == "eyes" ? SCREENSAVER_EYES : SCREENSAVER_CLOCK;
+  }
   config.showBtc = server.hasArg("show_btc");
   config.showYoutube = server.hasArg("show_youtube");
   config.showAi = server.hasArg("show_ai");
@@ -1132,6 +1203,7 @@ void handleStatus() {
                 ",\"btc_price\":" + String(metrics.btcPrice, 2) +
                 ",\"btc_change\":" + String(metrics.btcChange, 2) +
                 ",\"currency\":\"" + config.currency + "\"" +
+                ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" : "eyes") + "\"" +
                 ",\"last_error\":\"" + metrics.lastError + "\"}";
   server.send(200, "application/json", json);
 }

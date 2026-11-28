@@ -9,9 +9,9 @@
 - Refined the idle robot-eye screensaver in `firmware/src/main.cpp`: 24-frame Cozmo/RoboEyes-inspired gaze cycle with blink, curious, sleepy poses, pupil highlights, cyan/green/blue mood colors, and partial eye-region redraws at 140 ms to avoid full-screen flicker.
 - Bumped firmware version to `0.3.1`.
 - Research references: FluxGarage RoboEyes (smooth transitions, moods, blink/idle), playfultechnology/esp32-eyes (dynamic Cozmo-style expressions), and desk-buddy social/video builds with touch and emotion reactions. No new dependency or hardware required.
-- Fixed Bitcoin visibility diagnostics and resilience in `firmware/src/main.cpp`: added CoinGecko currency-specific 24-hour change parsing, Binance public fallback for USD, and BTC fields in `/api/status`.
-- Bumped firmware version to `0.3.2`.
-- Evidence: pending build, OTA, and device-side BTC status verification for firmware `0.3.2`.
+- Added selectable screensaver modes in `firmware/src/main.cpp` and `firmware/src/web_page.h`: digital clock is now the default; robot-eye animation remains available. Clock redraws only its content area once per second.
+- Bumped firmware version to `0.3.3`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,315,927 / 1,572,864 bytes (83.7% flash) and 58,056 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; `/api/status` returned firmware `0.3.3` with `screensaver_mode:"clock"`; settings page had zero unresolved placeholders and both mode options.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

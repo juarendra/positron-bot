@@ -36,9 +36,9 @@ Pages can be enabled, disabled, and reordered from the device settings page. TTP
 `SCL` is SPI clock. `SDA` is SPI MOSI; no MISO wire is required.
 
 LCD is physically rotated left 90 degrees; firmware uses `lcd.setRotation(3)`.
-Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice. After the configured idle timeout, the LCD shows a Cozmo/RoboEyes-inspired 24-frame sequence with smooth left/right gaze, blink, curious, and sleepy poses; touch wakes it back to Home.
-The screensaver defaults to 60 seconds and can be disabled with timeout `0` from the settings page. Animation frames change every 140 ms, but only the eye regions are redrawn after entry to avoid full-screen refresh flicker.
-Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports `btc_valid`, `btc_price`, `btc_change`, and `last_error` for diagnosis.
+Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice. After the configured idle timeout, the LCD shows the selected screensaver; touch wakes it back to Home.
+Screensaver defaults to a digital clock with large HH:MM, seconds, date, and partial updates each second. Settings can switch to the 24-frame Cozmo/RoboEyes-inspired eye sequence with smooth gaze, blink, curious, and sleepy poses. Set idle timeout to `0` to disable screensaver.
+Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports `btc_valid`, `btc_price`, `btc_change`, `screensaver_mode`, and `last_error` for diagnosis.
 
 ## Build and upload
 

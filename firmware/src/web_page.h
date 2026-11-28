@@ -100,6 +100,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>Focus work minutes<input type="number" min="1" max="120" name="focus_work" value="{{FOCUS_WORK}}" required></label>
           <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
           <label>Idle timeout seconds<input type="number" min="0" max="3600" name="screensaver_seconds" value="{{SCREENSAVER_SECONDS}}" required></label>
+          <label>Screensaver mode<select name="screensaver_mode"><option value="clock" {{SCREEN_MODE_CLOCK}}>Digital clock</option><option value="eyes" {{SCREEN_MODE_EYES}}>Robot eyes</option></select></label>
         </div>
         <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Set idle timeout to 0 to disable screensaver.</p>
       </fieldset>
@@ -118,9 +119,9 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label class="check"><input type="checkbox" name="show_pet" {{SHOW_PET}}> Desk pet</label>
           <label class="check"><input type="checkbox" name="show_remote" {{SHOW_REMOTE}}> PC / AI / room bridge</label>
           <label class="check"><input type="checkbox" name="show_notice" {{SHOW_NOTICE}}> Notifications</label>
-          <label class="check"><input type="checkbox" name="show_screensaver" {{SHOW_SCREENSAVER}}> Robot eyes screensaver</label>
+          <label class="check"><input type="checkbox" name="show_screensaver" {{SHOW_SCREENSAVER}}> Enable screensaver</label>
         </div>
-        <p class="hint">Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
+        <p class="hint">Screensaver default: digital clock. Choose Robot eyes or Digital clock above. Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
       </fieldset>
 
       <div class="actions"><button type="submit">Save changes &amp; restart</button></div>
