@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.8";
+constexpr char FIRMWARE_VERSION[] = "0.3.9";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -23,6 +23,7 @@ constexpr uint32_t PET_FRAME_MS = 2500;
 constexpr uint8_t PAGE_COUNT = 10;
 constexpr uint8_t SCREENSAVER_EYES = 0;
 constexpr uint8_t SCREENSAVER_CLOCK = 1;
+constexpr uint8_t SCREENSAVER_MOCHI_CLOCK = 2;
 constexpr uint32_t MOCHI_FACE_MS = 2800;
 constexpr uint8_t MOCHI_FACE_COUNT = 24;
 
@@ -132,7 +133,7 @@ int lastClockSecond = -1;
 bool wokeFromScreensaver = false;
 
 
-void drawRobotEyes(bool fullFrame);
+void drawRobotEyes(bool fullFrame, bool showClock);
 void drawDigitalClockScreensaver(bool fullFrame);
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
@@ -188,7 +189,7 @@ void normalizeConfig() {
   if (config.focusWorkMinutes < 1 || config.focusWorkMinutes > 120) config.focusWorkMinutes = 25;
   if (config.focusBreakMinutes < 1 || config.focusBreakMinutes > 60) config.focusBreakMinutes = 5;
   if (config.screensaverSeconds > 3600) config.screensaverSeconds = 60;
-  if (config.screensaverMode > SCREENSAVER_CLOCK) config.screensaverMode = SCREENSAVER_CLOCK;
+  if (config.screensaverMode > SCREENSAVER_MOCHI_CLOCK) config.screensaverMode = SCREENSAVER_CLOCK;
   String cleaned;
   bool seen[PAGE_COUNT] = {};
   for (size_t i = 0; i < config.pageOrder.length(); ++i) {
@@ -510,14 +511,15 @@ void updateScreensaver() {
     displayDirty = true;
   }
   if (!screensaverActive) return;
-  if (config.screensaverMode == SCREENSAVER_CLOCK) {
+  if (config.screensaverMode == SCREENSAVER_CLOCK ||
+      config.screensaverMode == SCREENSAVER_MOCHI_CLOCK) {
     struct tm localTime;
     const int second = getLocalTime(&localTime, 10) ? localTime.tm_sec : (now / 1000UL) % 60;
     if (second != lastClockSecond) {
       lastClockSecond = second;
       displayDirty = true;
     }
-    return;
+    if (config.screensaverMode == SCREENSAVER_CLOCK) return;
   }
   if (static_cast<int32_t>(now - nextMochiFaceAt) >= 0) {
     mochiFace = (mochiFace + 1) % MOCHI_FACE_COUNT;
@@ -1012,7 +1014,7 @@ void drawMochiStar(int x, int y, int radius, uint16_t fill) {
   lcd.fillTriangle(x, y + radius, x - radius / 2, y - radius / 2, x + radius / 2, y - radius / 2, fill);
 }
 
-void drawRobotEyes(bool fullFrame) {
+void drawRobotEyes(bool fullFrame, bool showClock) {
   const uint16_t bg = color(7, 13, 24);
   const uint16_t white = lcd.color565(245, 248, 252);
   const uint16_t faceInk = lcd.color565(4, 7, 12);
@@ -1029,13 +1031,12 @@ void drawRobotEyes(bool fullFrame) {
     lcd.setTextSize(1);
     lcd.setTextColor(color(234, 244, 255), bg);
     lcd.drawString("DESKBOT / MOCHI", 8, 7);
-    lcd.drawString("TAP TO WAKE", 51, 112);
     screensaverCanvasDrawn = true;
   } else {
-    lcd.fillRect(12, 20, 136, 84, bg);
+    lcd.fillRect(12, 20, 136, 100, bg);
   }
 
-  lcd.fillRoundRect(20, 22, 120, 78, 22, faceInk);
+  lcd.fillRoundRect(20, showClock ? 20 : 22, 120, showClock ? 72 : 78, 22, faceInk);
   switch (mochiFace) {
     case 0: // default
       drawMochiEye(43, 45, 25, 29, white);
@@ -1190,6 +1191,24 @@ void drawRobotEyes(bool fullFrame) {
       lcd.drawLine(95, 48, 117, 43, red);
       break;
   }
+  if (showClock) {
+    String timeText = "--:--";
+    String dateText = "TIME NOT SYNCED";
+    struct tm localTime;
+    if (getLocalTime(&localTime, 10)) {
+      char timeBuffer[6];
+      char dateBuffer[16];
+      strftime(timeBuffer, sizeof(timeBuffer), "%H:%M", &localTime);
+      strftime(dateBuffer, sizeof(dateBuffer), "%d %b", &localTime);
+      timeText = timeBuffer;
+      dateText = dateBuffer;
+    }
+    lcd.setTextColor(white, bg);
+    lcd.setTextSize(2);
+    lcd.drawString(timeText, 50, 96);
+    lcd.setTextSize(1);
+    lcd.drawString(dateText, 55, 116);
+  }
 }
 
 void drawDigitalClockScreensaver(bool fullFrame) {
@@ -1220,7 +1239,7 @@ void drawDigitalClockScreensaver(bool fullFrame) {
     lcd.setTextSize(1);
     lcd.setTextColor(white, bg);
     lcd.drawString("DESKBOT / CLOCK", 8, 7);
-    lcd.drawString("TAP TO WAKE", 51, 112);
+
     screensaverCanvasDrawn = true;
   } else {
     lcd.fillRect(8, 25, 144, 68, bg);
@@ -1240,7 +1259,7 @@ void drawDigitalClockScreensaver(bool fullFrame) {
 void drawActivePage() {
   if (screensaverActive) {
     if (config.screensaverMode == SCREENSAVER_CLOCK) drawDigitalClockScreensaver(!screensaverCanvasDrawn);
-    else drawRobotEyes(!screensaverCanvasDrawn);
+    else drawRobotEyes(!screensaverCanvasDrawn, config.screensaverMode == SCREENSAVER_MOCHI_CLOCK);
   } else if (activePage == 0) drawDashboard();
   else drawMetricPage(activePage);
 }
@@ -1315,6 +1334,7 @@ String settingsPage() {
   page.replace("{{SCREENSAVER_SECONDS}}", String(config.screensaverSeconds));
   page.replace("{{SCREEN_MODE_CLOCK}}", config.screensaverMode == SCREENSAVER_CLOCK ? "selected" : "");
   page.replace("{{SCREEN_MODE_EYES}}", config.screensaverMode == SCREENSAVER_EYES ? "selected" : "");
+  page.replace("{{SCREEN_MODE_MOCHI_CLOCK}}", config.screensaverMode == SCREENSAVER_MOCHI_CLOCK ? "selected" : "");
   page.replace("{{THEME_DARK}}", config.darkMode ? "selected" : "");
   page.replace("{{THEME_LIGHT}}", config.darkMode ? "" : "selected");
   page.replace("{{THEME_CLASS}}", config.darkMode ? "" : "light");
@@ -1358,7 +1378,9 @@ void handleSave() {
   if (server.hasArg("focus_break")) config.focusBreakMinutes = static_cast<uint8_t>(server.arg("focus_break").toInt());
   if (server.hasArg("screensaver_seconds")) config.screensaverSeconds = static_cast<uint16_t>(server.arg("screensaver_seconds").toInt());
   if (server.hasArg("screensaver_mode")) {
-    config.screensaverMode = server.arg("screensaver_mode") == "eyes" ? SCREENSAVER_EYES : SCREENSAVER_CLOCK;
+    const String mode = server.arg("screensaver_mode");
+    config.screensaverMode = mode == "eyes" ? SCREENSAVER_EYES :
+                             mode == "mochi_clock" ? SCREENSAVER_MOCHI_CLOCK : SCREENSAVER_CLOCK;
   }
   if (server.hasArg("theme")) config.darkMode = server.arg("theme") != "light";
   config.showBtc = server.hasArg("show_btc");
@@ -1395,7 +1417,8 @@ void handleStatus() {
                 ",\"btc_price\":" + String(metrics.btcPrice, 2) +
                 ",\"btc_change\":" + String(metrics.btcChange, 2) +
                 ",\"currency\":\"" + config.currency + "\"" +
-                ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" : "eyes") + "\"" +
+                ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" :
+                    config.screensaverMode == SCREENSAVER_MOCHI_CLOCK ? "mochi_clock" : "eyes") + "\"" +
                 ",\"theme\":\"" + String(config.darkMode ? "dark" : "light") + "\"" +
                 ",\"youtube_valid\":" + (metrics.youtubeValid ? "true" : "false") +
                 ",\"youtube_subscribers\":" + String(metrics.youtubeSubscribers) +
