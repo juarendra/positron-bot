@@ -6,7 +6,9 @@
 - Added standard-library PC telemetry bridge at `tools/deskbot_bridge.py`.
 - Evidence: `pio run` succeeded at 1,310,447 / 1,572,864 bytes (83.3% flash) and 58,048 / 327,680 bytes (17.7% RAM); USB upload to COM7 succeeded with hash verification; OTA upload to `192.168.1.4` succeeded; `/api/status`, bridge `--once`, and `/api/notify` smoke checks returned successfully.
 - Impact: first update with the custom partition table requires USB; later firmware updates can use `esp32dev-ota` over LAN. Rollback requires restoring the previous partition configuration and USB flashing.
-
+- Added configurable idle robot-eye screensaver in `firmware/src/main.cpp` and `firmware/src/web_page.h`: default 60-second timeout, 2.2-second gaze/blink frames, touch/telemetry/notification wake, and timeout `0` disable.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,312,547 / 1,572,864 bytes (83.4% flash) and 58,056 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.0`; settings page had zero unresolved placeholders.
+- Research references: EMO, Eilik, Dasai Mochi, and ESP32/OLED desk-buddy builds. The screensaver adopts their idle eyes, blink, gaze, and touch-wake interaction pattern without requiring extra hardware.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

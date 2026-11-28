@@ -99,8 +99,9 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>Page order<input name="page_order" value="{{PAGE_ORDER}}" pattern="[0-9 ]+" required></label>
           <label>Focus work minutes<input type="number" min="1" max="120" name="focus_work" value="{{FOCUS_WORK}}" required></label>
           <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
+          <label>Idle timeout seconds<input type="number" min="0" max="3600" name="screensaver_seconds" value="{{SCREENSAVER_SECONDS}}" required></label>
         </div>
-        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer.</p>
+        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Set idle timeout to 0 to disable screensaver.</p>
       </fieldset>
       <fieldset>
         <legend>dashboard rows</legend>
@@ -117,6 +118,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label class="check"><input type="checkbox" name="show_pet" {{SHOW_PET}}> Desk pet</label>
           <label class="check"><input type="checkbox" name="show_remote" {{SHOW_REMOTE}}> PC / AI / room bridge</label>
           <label class="check"><input type="checkbox" name="show_notice" {{SHOW_NOTICE}}> Notifications</label>
+          <label class="check"><input type="checkbox" name="show_screensaver" {{SHOW_SCREENSAVER}}> Robot eyes screensaver</label>
         </div>
         <p class="hint">Layout fixed compact: clock selalu tampil, baris aktif disusun otomatis agar tetap terbaca.</p>
       </fieldset>

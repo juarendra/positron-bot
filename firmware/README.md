@@ -12,7 +12,7 @@ Home and detail pages:
 - OpenAI organization's current-day cost via `/v1/organization/costs`
 - Current weather and humidity via Open-Meteo
 - Local Pomodoro timer with configurable work/break durations
-- Desk-pet face animation
+- Desk-pet face animation and idle robot-eye screensaver
 - Optional PC, AI-agent, room, smart-home, music, task, and notification data through `/api/telemetry`
 
 Pages can be enabled, disabled, and reordered from the device settings page. TTP223 short tap advances pages. Hold on the Focus page starts or stops the Pomodoro timer.
@@ -36,7 +36,8 @@ Pages can be enabled, disabled, and reordered from the device settings page. TTP
 `SCL` is SPI clock. `SDA` is SPI MOSI; no MISO wire is required.
 
 LCD is physically rotated left 90 degrees; firmware uses `lcd.setRotation(3)`.
-Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice.
+Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice. After the configured idle timeout, the LCD shows animated eyes; touch wakes it back to Home.
+The screensaver defaults to 60 seconds and can be disabled with timeout `0` from the settings page. Frames change every 2.2 seconds to avoid the one-second full-screen refresh flicker.
 
 ## Build and upload
 

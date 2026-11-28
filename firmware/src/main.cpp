@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.2.0";
+constexpr char FIRMWARE_VERSION[] = "0.3.0";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -21,6 +21,7 @@ constexpr uint32_t TOUCH_DEBOUNCE_MS = 70;
 constexpr uint32_t TOUCH_LONG_PRESS_MS = 700;
 constexpr uint32_t PET_FRAME_MS = 2500;
 constexpr uint8_t PAGE_COUNT = 10;
+constexpr uint32_t EYE_FRAME_MS = 2200;
 
 struct Config {
   String ssid;
@@ -48,6 +49,8 @@ struct Config {
   bool showPet = true;
   bool showRemote = true;
   bool showNotice = true;
+  uint16_t screensaverSeconds = 60;
+  bool showScreensaver = true;
 };
 
 struct Metrics {
@@ -113,6 +116,11 @@ enum FocusState : uint8_t { FOCUS_IDLE, FOCUS_WORK, FOCUS_BREAK };
 FocusState focusState = FOCUS_IDLE;
 uint32_t focusEndsAt = 0;
 uint32_t lastFocusRenderSecond = 0;
+uint32_t lastActivityAt = 0;
+uint32_t nextEyeFrameAt = 0;
+uint8_t eyeFrame = 0;
+bool screensaverActive = false;
+bool wokeFromScreensaver = false;
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
   return lcd.color565(r, g, b);
@@ -153,6 +161,7 @@ void normalizeConfig() {
   if (config.timezone.isEmpty()) config.timezone = "WIB-7";
   if (config.focusWorkMinutes < 1 || config.focusWorkMinutes > 120) config.focusWorkMinutes = 25;
   if (config.focusBreakMinutes < 1 || config.focusBreakMinutes > 60) config.focusBreakMinutes = 5;
+  if (config.screensaverSeconds > 3600) config.screensaverSeconds = 60;
 
   String cleaned;
   bool seen[PAGE_COUNT] = {};
@@ -195,6 +204,8 @@ void loadConfig() {
   config.showPet = prefs.getBool("show_pet", true);
   config.showRemote = prefs.getBool("show_remote", true);
   config.showNotice = prefs.getBool("show_notice", true);
+  config.screensaverSeconds = prefs.getUShort("screen_secs", 60);
+  config.showScreensaver = prefs.getBool("screensaver", true);
   prefs.end();
   normalizeConfig();
 }
@@ -227,6 +238,8 @@ void saveConfig() {
   prefs.putBool("show_pet", config.showPet);
   prefs.putBool("show_remote", config.showRemote);
   prefs.putBool("show_notice", config.showNotice);
+  prefs.putUShort("screen_secs", config.screensaverSeconds);
+  prefs.putBool("screensaver", config.showScreensaver);
   prefs.end();
 }
 
@@ -354,13 +367,25 @@ uint8_t nextEnabledPage(uint8_t current) {
   return current;
 }
 
+void wakeScreensaver() {
+  lastActivityAt = millis();
+  if (!screensaverActive) return;
+  screensaverActive = false;
+  eyeFrame = 0;
+  nextEyeFrameAt = 0;
+  activePage = 0;
+  displayDirty = true;
+}
+
 void activatePage(uint8_t page) {
+  wakeScreensaver();
   activePage = pageEnabled(page) ? page : firstEnabledPage();
   nextPetFrameAt = activePage == 7 ? millis() + PET_FRAME_MS : 0;
   displayDirty = true;
 }
 
 void setNotice(const String &title, const String &message, uint32_t ttlSeconds = 30) {
+  wakeScreensaver();
   metrics.noticeTitle = title;
   metrics.noticeText = message;
   metrics.noticeValid = true;
@@ -430,6 +455,22 @@ void updatePetAnimation() {
   if (activePage != 7 || static_cast<int32_t>(millis() - nextPetFrameAt) < 0) return;
   nextPetFrameAt = millis() + PET_FRAME_MS;
   displayDirty = true;
+}
+void updateScreensaver() {
+  if (!config.showScreensaver || config.screensaverSeconds == 0) return;
+  const uint32_t now = millis();
+  if (!screensaverActive &&
+      now - lastActivityAt >= static_cast<uint32_t>(config.screensaverSeconds) * 1000UL) {
+    screensaverActive = true;
+    eyeFrame = 0;
+    nextEyeFrameAt = now;
+    displayDirty = true;
+  }
+  if (screensaverActive && static_cast<int32_t>(now - nextEyeFrameAt) >= 0) {
+    eyeFrame = (eyeFrame + 1) % 8;
+    nextEyeFrameAt = now + EYE_FRAME_MS;
+    displayDirty = true;
+  }
 }
 
 
@@ -579,6 +620,7 @@ void handleTelemetry() {
     server.send(401, "application/json", "{\"error\":\"unauthorized\"}");
     return;
   }
+  wakeScreensaver();
 
   JsonDocument document;
   const DeserializationError error = deserializeJson(document, server.arg("plain"));
@@ -859,8 +901,36 @@ void drawMetricPage(uint8_t page) {
   }
 }
 
+void drawRobotEyes() {
+  const uint16_t bg = color(9, 17, 28);
+  const uint16_t cyan = color(82, 225, 208);
+  const uint16_t white = color(234, 244, 255);
+  lcd.fillScreen(bg);
+
+  const bool blink = eyeFrame == 3 || eyeFrame == 7;
+  if (blink) {
+    lcd.fillRoundRect(20, 58, 50, 8, 4, cyan);
+    lcd.fillRoundRect(90, 58, 50, 8, 4, cyan);
+  } else {
+    lcd.fillRoundRect(20, 34, 50, 50, 12, cyan);
+    lcd.fillRoundRect(90, 34, 50, 50, 12, cyan);
+    int pupilOffset = 0;
+    if (eyeFrame == 1 || eyeFrame == 6) pupilOffset = -8;
+    if (eyeFrame == 2 || eyeFrame == 5) pupilOffset = 8;
+    lcd.fillCircle(45 + pupilOffset, 59, 13, bg);
+    lcd.fillCircle(115 + pupilOffset, 59, 13, bg);
+    lcd.fillCircle(45 + pupilOffset, 59, 5, white);
+    lcd.fillCircle(115 + pupilOffset, 59, 5, white);
+  }
+
+  lcd.setTextSize(1);
+  lcd.setTextColor(white, bg);
+  lcd.drawString("TAP TO WAKE", 51, 109);
+}
+
 void drawActivePage() {
-  if (activePage == 0) drawDashboard();
+  if (screensaverActive) drawRobotEyes();
+  else if (activePage == 0) drawDashboard();
   else drawMetricPage(activePage);
 }
 
@@ -872,8 +942,21 @@ void handleTouch() {
   touchEdgeAt = now;
   touchPressed = pressed;
   if (pressed) {
+    const bool wasScreensaver = screensaverActive;
+    wakeScreensaver();
+    if (wasScreensaver) {
+      wokeFromScreensaver = true;
+      drawActivePage();
+      displayDirty = false;
+      return;
+    }
     touchStartedAt = now;
     touchLongTriggered = false;
+    return;
+  }
+
+  if (wokeFromScreensaver) {
+    wokeFromScreensaver = false;
     return;
   }
 
@@ -917,6 +1000,8 @@ String settingsPage() {
   page.replace("{{PAGE_ORDER}}", htmlEscape(config.pageOrder));
   page.replace("{{FOCUS_WORK}}", String(config.focusWorkMinutes));
   page.replace("{{FOCUS_BREAK}}", String(config.focusBreakMinutes));
+  page.replace("{{SCREENSAVER_SECONDS}}", String(config.screensaverSeconds));
+  page.replace("{{SHOW_SCREENSAVER}}", checked(config.showScreensaver));
   page.replace("{{CUR_USD}}", config.currency == "usd" ? "selected" : "");
   page.replace("{{CUR_IDR}}", config.currency == "idr" ? "selected" : "");
   page.replace("{{CUR_EUR}}", config.currency == "eur" ? "selected" : "");
@@ -954,6 +1039,7 @@ void handleSave() {
   if (server.hasArg("page_order")) config.pageOrder = server.arg("page_order");
   if (server.hasArg("focus_work")) config.focusWorkMinutes = static_cast<uint8_t>(server.arg("focus_work").toInt());
   if (server.hasArg("focus_break")) config.focusBreakMinutes = static_cast<uint8_t>(server.arg("focus_break").toInt());
+  if (server.hasArg("screensaver_seconds")) config.screensaverSeconds = static_cast<uint16_t>(server.arg("screensaver_seconds").toInt());
   config.showBtc = server.hasArg("show_btc");
   config.showYoutube = server.hasArg("show_youtube");
   config.showAi = server.hasArg("show_ai");
@@ -963,6 +1049,7 @@ void handleSave() {
   config.showPet = server.hasArg("show_pet");
   config.showRemote = server.hasArg("show_remote");
   config.showNotice = server.hasArg("show_notice");
+  config.showScreensaver = server.hasArg("show_screensaver");
   normalizeConfig();
   saveConfig();
 
@@ -1075,6 +1162,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   loadConfig();
+  lastActivityAt = millis();
   activePage = firstEnabledPage();
 
   lcd.init();
@@ -1129,6 +1217,7 @@ void loop() {
     return;
   }
   wifiScreenDrawn = false;
+  updateScreensaver();
 
   struct tm currentTime;
   if (getLocalTime(&currentTime, 10) && currentTime.tm_min != lastRenderedMinute) {
