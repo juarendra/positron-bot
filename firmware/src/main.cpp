@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.0";
+constexpr char FIRMWARE_VERSION[] = "0.3.1";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -21,7 +21,8 @@ constexpr uint32_t TOUCH_DEBOUNCE_MS = 70;
 constexpr uint32_t TOUCH_LONG_PRESS_MS = 700;
 constexpr uint32_t PET_FRAME_MS = 2500;
 constexpr uint8_t PAGE_COUNT = 10;
-constexpr uint32_t EYE_FRAME_MS = 2200;
+constexpr uint32_t EYE_FRAME_MS = 140;
+constexpr uint8_t EYE_FRAME_COUNT = 24;
 
 struct Config {
   String ssid;
@@ -120,7 +121,34 @@ uint32_t lastActivityAt = 0;
 uint32_t nextEyeFrameAt = 0;
 uint8_t eyeFrame = 0;
 bool screensaverActive = false;
+bool eyeCanvasDrawn = false;
 bool wokeFromScreensaver = false;
+
+struct EyePose {
+  int8_t gazeX;
+  int8_t gazeY;
+  uint8_t height;
+  uint8_t radius;
+  uint8_t pupilRadius;
+  uint8_t mood;
+};
+
+constexpr EyePose EYE_SEQUENCE[EYE_FRAME_COUNT] = {
+  {0, 0, 44, 13, 9, 0},   {-4, 0, 44, 13, 9, 0},
+  {-9, 0, 44, 13, 9, 0},  {-12, 0, 42, 12, 9, 0},
+  {-8, 0, 44, 13, 9, 0},   {-3, 0, 44, 13, 9, 0},
+  {0, 0, 44, 13, 9, 0},    {4, 0, 44, 13, 9, 0},
+  {9, 0, 44, 13, 9, 0},    {12, 0, 42, 12, 9, 0},
+  {8, 0, 44, 13, 9, 0},    {3, 0, 44, 13, 9, 0},
+  {0, 0, 44, 13, 9, 0},    {0, 0, 6, 3, 0, 0},
+  {0, 0, 44, 13, 9, 1},    {0, -4, 40, 12, 8, 1},
+  {8, -3, 42, 12, 8, 1},   {0, 0, 44, 13, 9, 1},
+  {0, 0, 6, 3, 0, 1},       {0, 3, 26, 10, 6, 2},
+  {0, 4, 20, 8, 5, 2},     {0, 4, 6, 3, 0, 2},
+  {0, 0, 44, 13, 9, 0},    {0, 0, 6, 3, 0, 0},
+};
+
+void drawRobotEyes(bool fullFrame);
 
 uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
   return lcd.color565(r, g, b);
@@ -373,6 +401,7 @@ void wakeScreensaver() {
   screensaverActive = false;
   eyeFrame = 0;
   nextEyeFrameAt = 0;
+  eyeCanvasDrawn = false;
   activePage = 0;
   displayDirty = true;
 }
@@ -463,11 +492,12 @@ void updateScreensaver() {
       now - lastActivityAt >= static_cast<uint32_t>(config.screensaverSeconds) * 1000UL) {
     screensaverActive = true;
     eyeFrame = 0;
-    nextEyeFrameAt = now;
+    nextEyeFrameAt = now + EYE_FRAME_MS;
+    eyeCanvasDrawn = false;
     displayDirty = true;
   }
   if (screensaverActive && static_cast<int32_t>(now - nextEyeFrameAt) >= 0) {
-    eyeFrame = (eyeFrame + 1) % 8;
+    eyeFrame = (eyeFrame + 1) % EYE_FRAME_COUNT;
     nextEyeFrameAt = now + EYE_FRAME_MS;
     displayDirty = true;
   }
@@ -901,38 +931,53 @@ void drawMetricPage(uint8_t page) {
   }
 }
 
-void drawRobotEyes() {
-  const uint16_t bg = color(9, 17, 28);
-  const uint16_t cyan = color(82, 225, 208);
-  const uint16_t white = color(234, 244, 255);
-  lcd.fillScreen(bg);
+void drawRobotEye(int centerX, const EyePose &pose, uint16_t bg, uint16_t eyeColor, uint16_t highlight) {
+  constexpr int EYE_WIDTH = 52;
+  constexpr int EYE_CENTER_Y = 63;
+  const int top = EYE_CENTER_Y + pose.gazeY - pose.height / 2;
+  const int radius = pose.radius < pose.height / 2 ? pose.radius : pose.height / 2;
+  lcd.fillRoundRect(centerX - EYE_WIDTH / 2, top, EYE_WIDTH, pose.height, radius, eyeColor);
 
-  const bool blink = eyeFrame == 3 || eyeFrame == 7;
-  if (blink) {
-    lcd.fillRoundRect(20, 58, 50, 8, 4, cyan);
-    lcd.fillRoundRect(90, 58, 50, 8, 4, cyan);
+  if (pose.pupilRadius == 0) return;
+  const int pupilX = centerX + pose.gazeX;
+  const int pupilY = EYE_CENTER_Y + pose.gazeY;
+  lcd.fillCircle(pupilX, pupilY, pose.pupilRadius, bg);
+  lcd.fillCircle(pupilX - 3, pupilY - 3, 3, highlight);
+}
+
+void drawRobotEyes(bool fullFrame) {
+  const uint16_t bg = color(7, 13, 24);
+  const uint16_t cyan = color(82, 225, 208);
+  const uint16_t curious = color(117, 235, 190);
+  const uint16_t sleepy = color(111, 180, 255);
+  const uint16_t white = color(234, 244, 255);
+  const uint16_t line = color(30, 58, 79);
+  const EyePose &pose = EYE_SEQUENCE[eyeFrame];
+  const uint16_t eyeColor = pose.mood == 1 ? curious : pose.mood == 2 ? sleepy : cyan;
+
+  if (fullFrame || !eyeCanvasDrawn) {
+    lcd.fillScreen(bg);
+    lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
+    lcd.setTextSize(1);
+    lcd.setTextColor(white, bg);
+    lcd.drawString("DESKBOT / IDLE", 8, 7);
+    lcd.drawString("TAP TO WAKE", 51, 112);
+    eyeCanvasDrawn = true;
   } else {
-    lcd.fillRoundRect(20, 34, 50, 50, 12, cyan);
-    lcd.fillRoundRect(90, 34, 50, 50, 12, cyan);
-    int pupilOffset = 0;
-    if (eyeFrame == 1 || eyeFrame == 6) pupilOffset = -8;
-    if (eyeFrame == 2 || eyeFrame == 5) pupilOffset = 8;
-    lcd.fillCircle(45 + pupilOffset, 59, 13, bg);
-    lcd.fillCircle(115 + pupilOffset, 59, 13, bg);
-    lcd.fillCircle(45 + pupilOffset, 59, 5, white);
-    lcd.fillCircle(115 + pupilOffset, 59, 5, white);
+    lcd.fillRect(10, 21, 64, 84, bg);
+    lcd.fillRect(86, 21, 64, 84, bg);
   }
 
-  lcd.setTextSize(1);
-  lcd.setTextColor(white, bg);
-  lcd.drawString("TAP TO WAKE", 51, 109);
+  drawRobotEye(42, pose, bg, eyeColor, white);
+  drawRobotEye(118, pose, bg, eyeColor, white);
 }
 
 void drawActivePage() {
-  if (screensaverActive) drawRobotEyes();
+  if (screensaverActive) drawRobotEyes(!eyeCanvasDrawn);
   else if (activePage == 0) drawDashboard();
   else drawMetricPage(activePage);
 }
+
 
 void handleTouch() {
   const uint32_t now = millis();
