@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.1";
+constexpr char FIRMWARE_VERSION[] = "0.3.2";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -504,22 +504,41 @@ void updateScreensaver() {
 }
 
 
+bool fetchBitcoinFromBinance() {
+  if (config.currency != "usd") return false;
+
+  JsonDocument document;
+  const String url = "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT";
+  if (!fetchJson(url, document)) return false;
+
+  const double price = document["lastPrice"].as<double>();
+  if (price <= 0) return false;
+  metrics.btcPrice = price;
+  metrics.btcChange = document["priceChangePercent"].as<double>();
+  metrics.btcValid = true;
+  return true;
+}
+
 void fetchBitcoin() {
   JsonDocument document;
   const String url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=" +
                      urlEncode(config.currency) + "&include_24hr_change=true";
   if (!fetchJson(url, document)) {
+    if (fetchBitcoinFromBinance()) return;
     metrics.lastError = "BTC request failed";
     return;
   }
 
   JsonObject bitcoin = document["bitcoin"].as<JsonObject>();
+  const String changeKey = config.currency + "_24h_change";
   if (bitcoin.isNull() || bitcoin[config.currency.c_str()].isNull()) {
+    if (fetchBitcoinFromBinance()) return;
     metrics.lastError = "BTC data missing";
     return;
   }
   metrics.btcPrice = bitcoin[config.currency.c_str()].as<double>();
-  metrics.btcChange = bitcoin["usd_24h_change"].as<double>();
+  metrics.btcChange = bitcoin[changeKey].isNull() ? bitcoin["usd_24h_change"].as<double>() :
+                      bitcoin[changeKey].as<double>();
   metrics.btcValid = true;
 }
 
@@ -1108,7 +1127,12 @@ void handleStatus() {
                 "\",\"wifi\":\"" + (setupMode ? "setup" : "connected") +
                 "\",\"rssi\":" + String(WiFi.RSSI()) +
                 ",\"free_heap\":" + String(ESP.getFreeHeap()) +
-                ",\"uptime_ms\":" + String(millis()) + "}";
+                ",\"uptime_ms\":" + String(millis()) +
+                ",\"btc_valid\":" + (metrics.btcValid ? "true" : "false") +
+                ",\"btc_price\":" + String(metrics.btcPrice, 2) +
+                ",\"btc_change\":" + String(metrics.btcChange, 2) +
+                ",\"currency\":\"" + config.currency + "\"" +
+                ",\"last_error\":\"" + metrics.lastError + "\"}";
   server.send(200, "application/json", json);
 }
 
