@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.4.3";
+constexpr char FIRMWARE_VERSION[] = "0.5.0";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -89,6 +89,8 @@ struct Metrics {
   bool remoteValid = false;
   double pcCpuPercent = 0;
   double pcMemoryPercent = 0;
+  double pcGpuPercent = 0;
+  bool pcGpuValid = false;
   String aiStatus;
   double aiUsed = 0;
   double aiLimit = 0;
@@ -121,6 +123,7 @@ bool touchPressed = false;
 uint32_t touchStartedAt = 0;
 uint32_t touchEdgeAt = 0;
 bool displayDirty = true;
+bool dashboardRemoteDirty = false;
 int lastRenderedMinute = -1;
 bool wifiScreenDrawn = false;
 bool touchLongTriggered = false;
@@ -141,6 +144,7 @@ String renderedClockTime;
 String renderedClockSecond;
 String renderedClockDate;
 uint8_t renderedClockStyle = 255;
+String renderedClockRemote;
 
 
 void drawRobotEyes(bool fullFrame, bool showClock);
@@ -739,7 +743,6 @@ void handleTelemetry() {
     server.send(401, "application/json", "{\"error\":\"unauthorized\"}");
     return;
   }
-  wakeScreensaver();
 
   JsonDocument document;
   const DeserializationError error = deserializeJson(document, server.arg("plain"));
@@ -748,10 +751,13 @@ void handleTelemetry() {
     return;
   }
 
+  const bool hadRemote = metrics.remoteValid;
   JsonObjectConst pc = document["pc"].as<JsonObjectConst>();
   if (!pc.isNull()) {
     metrics.pcCpuPercent = pc["cpu_percent"].as<double>();
     metrics.pcMemoryPercent = pc["memory_percent"].as<double>();
+    metrics.pcGpuValid = !pc["gpu_percent"].isNull();
+    if (metrics.pcGpuValid) metrics.pcGpuPercent = pc["gpu_percent"].as<double>();
   }
 
   JsonObjectConst ai = document["ai"].as<JsonObjectConst>();
@@ -794,7 +800,11 @@ void handleTelemetry() {
 
   metrics.remoteValid = true;
   metrics.lastUpdated = millis();
-  displayDirty = true;
+  if (screensaverActive || activePage != 0 || !hadRemote) {
+    displayDirty = true;
+  } else {
+    dashboardRemoteDirty = true;
+  }
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -814,6 +824,19 @@ void drawSetupScreen() {
   lcd.drawString("Open 192.168.4.1", 4, 63);
   lcd.drawString("Configure then restart", 4, 79);
   lcd.drawRect(0, 0, lcd.width(), lcd.height(), cyan);
+}
+String pcMonitorShort() {
+  if (!metrics.remoteValid) return "--";
+  const String gpu = metrics.pcGpuValid ? String(metrics.pcGpuPercent, 0) : "--";
+  return "C" + String(metrics.pcCpuPercent, 0) + " R" +
+         String(metrics.pcMemoryPercent, 0) + " G" + gpu;
+}
+
+String pcMonitorLong() {
+  const String cpu = metrics.remoteValid ? String(metrics.pcCpuPercent, 0) : "--";
+  const String ram = metrics.remoteValid ? String(metrics.pcMemoryPercent, 0) : "--";
+  const String gpu = metrics.remoteValid && metrics.pcGpuValid ? String(metrics.pcGpuPercent, 0) : "--";
+  return "CPU " + cpu + "% RAM " + ram + "% GPU " + gpu + "%";
 }
 
 void drawDashboard() {
@@ -837,9 +860,9 @@ void drawDashboard() {
     dateText = dateBuffer;
   }
 
-  String labels[5];
-  String values[5];
-  uint16_t rowColors[5];
+  String labels[6];
+  String values[6];
+  uint16_t rowColors[6];
   int rowCount = 0;
 
   if (config.showBtc) {
@@ -870,6 +893,11 @@ void drawDashboard() {
   if (config.showSystem) {
     labels[rowCount] = "SYS";
     values[rowCount] = String(WiFi.RSSI()) + "dBm " + compactNumber(ESP.getFreeHeap());
+    rowColors[rowCount++] = cyan;
+  }
+  if (metrics.remoteValid) {
+    labels[rowCount] = "PC";
+    values[rowCount] = pcMonitorShort();
     rowColors[rowCount++] = cyan;
   }
 
@@ -904,6 +932,30 @@ void drawDashboard() {
     lcd.setTextColor(red, bg);
     lcd.drawString("!", 151, 5);
   }
+}
+void drawDashboardRemoteRow() {
+  if (!metrics.remoteValid) return;
+  const uint16_t bg = color(9, 17, 28);
+  const uint16_t white = color(234, 244, 255);
+  const uint16_t cyan = color(82, 225, 208);
+  const uint16_t line = color(39, 68, 90);
+  int rowIndex = 0;
+  if (config.showBtc) ++rowIndex;
+  if (config.showYoutube) ++rowIndex;
+  if (config.showAi) ++rowIndex;
+  if (config.showWeather) ++rowIndex;
+  if (config.showSystem) ++rowIndex;
+  const int rowCount = rowIndex + 1;
+  const int availableHeight = static_cast<int>(lcd.height()) - 31;
+  const int rowHeight = min(22, max(17, availableHeight / rowCount));
+  const int y = 30 + rowIndex * rowHeight;
+  lcd.fillRect(0, y + 1, lcd.width(), rowHeight - 1, bg);
+  lcd.drawFastHLine(0, y, lcd.width(), line);
+  lcd.setTextSize(1);
+  lcd.setTextColor(cyan, bg);
+  lcd.drawString("PC", 3, y + 5);
+  lcd.setTextColor(white, bg);
+  lcd.drawString(pcMonitorShort(), 36, y + 5);
 }
 
 void drawDetailRow(int y, const char *label, const String &value, uint16_t valueColor) {
@@ -995,8 +1047,7 @@ void drawMetricPage(uint8_t page) {
     lcd.setTextColor(white, bg);
     lcd.drawString("TAP FOR NEXT PAGE", 37, 111);
   } else if (page == 8) {
-    const String pc = metrics.remoteValid ? "CPU " + String(metrics.pcCpuPercent, 0) + "% RAM " +
-                      String(metrics.pcMemoryPercent, 0) + "%" : "--";
+    const String pc = pcMonitorShort();
     String ai = metrics.aiStatus.isEmpty() ? "--" : metrics.aiStatus;
     if (metrics.aiLimit > 0) ai += " " + String(metrics.aiUsed, 0) + "/" + String(metrics.aiLimit, 0);
     ai = clipped(ai, 18);
@@ -1214,21 +1265,17 @@ void drawRobotEyes(bool fullFrame, bool showClock) {
   }
   if (showClock) {
     String timeText = "--:--";
-    String dateText = "TIME NOT SYNCED";
     struct tm localTime;
     if (getLocalTime(&localTime, 10)) {
       char timeBuffer[6];
-      char dateBuffer[16];
       strftime(timeBuffer, sizeof(timeBuffer), "%H:%M", &localTime);
-      strftime(dateBuffer, sizeof(dateBuffer), "%d %b", &localTime);
       timeText = timeBuffer;
-      dateText = dateBuffer;
     }
     lcd.setTextColor(white, bg);
     lcd.setTextSize(2);
     lcd.drawString(timeText, 50, 96);
     lcd.setTextSize(1);
-    lcd.drawString(dateText, 55, 116);
+    lcd.drawString(pcMonitorShort(), 47, 116);
   }
 }
 
@@ -1261,9 +1308,15 @@ void drawClockDate(const String &dateText, uint16_t colorValue, uint16_t bg, int
   lcd.drawString(dateText, x, y);
 }
 
+void drawClockRemote(const String &remoteText, uint16_t colorValue, uint16_t bg, int16_t x, int16_t y) {
+  lcd.setTextSize(1);
+  lcd.setTextColor(colorValue, bg);
+  lcd.drawString(remoteText, x, y);
+}
+
 void drawModernClock(const String &timeText, const String &secondText, const String &dateText,
-                    uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
-                    bool timeChanged, bool secondChanged, bool dateChanged) {
+                    const String &remoteText, uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
+                    bool timeChanged, bool secondChanged, bool dateChanged, bool remoteChanged) {
   if (timeChanged) {
     lcd.fillRect(16, 30, 112, 42, bg);
     lcd.setTextColor(cyan, bg);
@@ -1280,11 +1333,15 @@ void drawModernClock(const String &timeText, const String &secondText, const Str
     lcd.fillRect(45, 89, 70, 12, bg);
     drawClockDate(dateText, muted, bg, 49, 91);
   }
+  if (remoteChanged) {
+    lcd.fillRect(8, 102, 144, 12, bg);
+    drawClockRemote(remoteText, muted, bg, 11, 105);
+  }
 }
 
 void drawSegmentClock(const String &timeText, const String &secondText, const String &dateText,
-                      uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
-                      bool timeChanged, bool secondChanged, bool dateChanged) {
+                      const String &remoteText, uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
+                      bool timeChanged, bool secondChanged, bool dateChanged, bool remoteChanged) {
   const uint16_t off = color(18, 31, 44);
   const int16_t digitWidth = 24;
   const int16_t digitHeight = 42;
@@ -1309,11 +1366,16 @@ void drawSegmentClock(const String &timeText, const String &secondText, const St
     lcd.fillRect(45, 96, 75, 12, bg);
     drawClockDate(dateText, muted, bg, 49, 99);
   }
+  if (remoteChanged) {
+    lcd.fillRect(8, 109, 144, 12, bg);
+    drawClockRemote(remoteText, muted, bg, 11, 112);
+  }
 }
 
 void drawTerminalClock(const String &timeText, const String &secondText, const String &dateText,
-                       uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted, uint16_t line,
-                       bool frameChanged, bool timeChanged, bool dateChanged) {
+                       const String &remoteText, uint16_t bg, uint16_t cyan, uint16_t white,
+                       uint16_t muted, uint16_t line, bool frameChanged, bool timeChanged,
+                       bool dateChanged, bool remoteChanged) {
   if (frameChanged) {
     lcd.drawRect(12, 30, 136, 67, line);
     lcd.setTextSize(1);
@@ -1332,11 +1394,16 @@ void drawTerminalClock(const String &timeText, const String &secondText, const S
     lcd.fillRect(45, 103, 75, 12, bg);
     drawClockDate(dateText, muted, bg, 49, 105);
   }
+  if (remoteChanged) {
+    lcd.fillRect(8, 113, 144, 12, bg);
+    drawClockRemote(remoteText, muted, bg, 11, 116);
+  }
 }
 
 void drawFlipClock(const String &timeText, const String &secondText, const String &dateText,
-                   uint16_t bg, uint16_t amber, uint16_t white, uint16_t muted, uint16_t line,
-                   bool timeChanged, bool secondChanged, bool dateChanged) {
+                   const String &remoteText, uint16_t bg, uint16_t amber, uint16_t white,
+                   uint16_t muted, uint16_t line, bool timeChanged, bool secondChanged,
+                   bool dateChanged, bool remoteChanged) {
   const uint16_t card = color(20, 38, 52);
   const int16_t positions[] = {8, 38, 88, 118};
   if (timeChanged) {
@@ -1360,6 +1427,10 @@ void drawFlipClock(const String &timeText, const String &secondText, const Strin
   if (dateChanged) {
     lcd.fillRect(47, 98, 70, 12, bg);
     drawClockDate(dateText, white, bg, 49, 101);
+  }
+  if (remoteChanged) {
+    lcd.fillRect(8, 111, 144, 12, bg);
+    drawClockRemote(remoteText, muted, bg, 11, 114);
   }
 }
 
@@ -1385,40 +1456,42 @@ void drawDigitalClockScreensaver(bool fullFrame) {
     secondText = secondBuffer;
     dateText = dateBuffer;
   }
-
+  const String remoteText = pcMonitorLong();
   const bool frameChanged = fullFrame || config.clockStyle != renderedClockStyle;
   const bool timeChanged = frameChanged || timeText != renderedClockTime;
   const bool secondChanged = frameChanged || secondText != renderedClockSecond;
   const bool dateChanged = frameChanged || dateText != renderedClockDate;
+  const bool remoteChanged = frameChanged || remoteText != renderedClockRemote;
   if (fullFrame) {
     lcd.fillScreen(bg);
     lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
     screensaverCanvasDrawn = true;
   } else if (frameChanged) {
-    lcd.fillRect(8, 25, 144, 88, bg);
+    lcd.fillRect(8, 25, 144, 96, bg);
   }
 
   switch (config.clockStyle) {
     case CLOCK_STYLE_SEGMENT:
-      drawSegmentClock(timeText, secondText, dateText, bg, cyan, white, muted,
-                       timeChanged, secondChanged, dateChanged);
+      drawSegmentClock(timeText, secondText, dateText, remoteText, bg, cyan, white, muted,
+                       timeChanged, secondChanged, dateChanged, remoteChanged);
       break;
     case CLOCK_STYLE_TERMINAL:
-      drawTerminalClock(timeText, secondText, dateText, bg, cyan, white, muted, line,
-                        frameChanged, timeChanged, dateChanged);
+      drawTerminalClock(timeText, secondText, dateText, remoteText, bg, cyan, white, muted, line,
+                        frameChanged, timeChanged, dateChanged, remoteChanged);
       break;
     case CLOCK_STYLE_FLIP:
-      drawFlipClock(timeText, secondText, dateText, bg, amber, white, muted, line,
-                    timeChanged, secondChanged, dateChanged);
+      drawFlipClock(timeText, secondText, dateText, remoteText, bg, amber, white, muted, line,
+                    timeChanged, secondChanged, dateChanged, remoteChanged);
       break;
     default:
-      drawModernClock(timeText, secondText, dateText, bg, cyan, white, muted,
-                      timeChanged, secondChanged, dateChanged);
+      drawModernClock(timeText, secondText, dateText, remoteText, bg, cyan, white, muted,
+                      timeChanged, secondChanged, dateChanged, remoteChanged);
       break;
   }
   renderedClockTime = timeText;
   renderedClockSecond = secondText;
   renderedClockDate = dateText;
+  renderedClockRemote = remoteText;
   renderedClockStyle = config.clockStyle;
 }
 
@@ -1597,6 +1670,11 @@ void handleStatus() {
                     config.screensaverMode == SCREENSAVER_MOCHI_CLOCK ? "mochi_clock" : "eyes") + "\"" +
                 ",\"clock_style\":\"" + String(clockStyleName()) + "\"" +
                 ",\"theme\":\"" + String(config.darkMode ? "dark" : "light") + "\"" +
+                ",\"remote_valid\":" + (metrics.remoteValid ? "true" : "false") +
+                ",\"pc_cpu_percent\":" + String(metrics.pcCpuPercent, 1) +
+                ",\"pc_memory_percent\":" + String(metrics.pcMemoryPercent, 1) +
+                ",\"pc_gpu_valid\":" + (metrics.pcGpuValid ? "true" : "false") +
+                ",\"pc_gpu_percent\":" + String(metrics.pcGpuPercent, 1) +
                 ",\"youtube_valid\":" + (metrics.youtubeValid ? "true" : "false") +
                 ",\"youtube_subscribers\":" + String(metrics.youtubeSubscribers) +
                 ",\"youtube_views\":" + String(metrics.youtubeViews) +
@@ -1775,6 +1853,10 @@ void loop() {
   if (displayDirty) {
     drawActivePage();
     displayDirty = false;
+    dashboardRemoteDirty = false;
+  } else if (dashboardRemoteDirty && !screensaverActive && activePage == 0) {
+    drawDashboardRemoteRow();
+    dashboardRemoteDirty = false;
   }
   delay(5);
 }

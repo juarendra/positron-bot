@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -42,6 +43,20 @@ $used = if ($total -gt 0) { (($total - $free) / $total) * 100 } else { 0 }
 """.strip()
 
 
+WINDOWS_GPU_METRICS = r"""
+$gpu = 0
+try {
+  $samples = @(Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
+    Where-Object { $_.InstanceName -match 'engtype_3D' } |
+    ForEach-Object { [double]$_.CookedValue }
+  if ($samples.Count -gt 0) {
+    $gpu = ($samples | Measure-Object -Average).Average
+  }
+} catch {}
+[math]::Round([double]$gpu, 1) | ConvertTo-Json
+""".strip()
+
+
 def windows_pc_metrics() -> dict[str, Any]:
     result = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_METRICS],
@@ -51,10 +66,40 @@ def windows_pc_metrics() -> dict[str, Any]:
         check=True,
     )
     data = json.loads(result.stdout)
+    gpu = 0.0
+    try:
+        gpu_result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_GPU_METRICS],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
+        )
+        gpu = float(json.loads(gpu_result.stdout))
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+        pass
     return {
         "cpu_percent": float(data.get("cpu_percent", 0)),
         "memory_percent": float(data.get("memory_percent", 0)),
+        "gpu_percent": gpu,
     }
+
+
+def unix_gpu_percent() -> float:
+    if not shutil.which("nvidia-smi"):
+        return 0.0
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        values = [float(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+        return round(sum(values) / len(values), 1) if values else 0.0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0.0
 
 
 def proc_memory_percent() -> float:
@@ -76,6 +121,7 @@ def unix_pc_metrics() -> dict[str, Any]:
     return {
         "cpu_percent": round(min(100.0, load * 100 / cpu_count), 1),
         "memory_percent": proc_memory_percent(),
+        "gpu_percent": unix_gpu_percent(),
     }
 
 
@@ -150,7 +196,8 @@ def main() -> int:
             pc = payload.get("pc", {})
             print(
                 f"DeskBot OK: CPU {pc.get('cpu_percent', '--')}% "
-                f"RAM {pc.get('memory_percent', '--')}%"
+                f"RAM {pc.get('memory_percent', '--')}% "
+                f"GPU {pc.get('gpu_percent', '--')}%"
             )
         except (HTTPError, URLError, OSError, ValueError, RuntimeError) as exc:
             print(f"DeskBot update failed: {exc}")

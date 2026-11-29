@@ -37,9 +37,8 @@ Pages can be enabled, disabled, and reordered from the device settings page. TTP
 
 LCD is physically rotated left 90 degrees; firmware uses `lcd.setRotation(3)`.
 Tap TTP223 to cycle configured pages. Page codes: `0` home, `1` BTC, `2` YouTube, `3` OpenAI, `4` weather, `5` system, `6` focus, `7` desk pet, `8` remote, `9` notice. After the configured idle timeout, the LCD shows the selected screensaver; touch wakes it back to Home.
-Screensaver defaults to a digital clock with large HH:MM, seconds, date, and partial updates each second. When Digital clock is selected, `Clock style` offers Modern large digits, Seven-segment LED, Terminal/system, and Split-flap retro. Settings can also switch to the Dasai Mochi face gallery with 24 expressions, or `Mochi faces + time/date`, which places HH:MM and date below the animated face. Screensavers no longer show `TAP TO WAKE`. Set idle timeout to `0` to disable screensaver.
-Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports BTC and YouTube validity, counts, errors, `screensaver_mode`, `clock_style`, `theme`, and `last_error` for diagnosis. YouTube requests use the official `youtube.googleapis.com` host and HTTP/1.0 to avoid chunked-response parser failures on ESP32. The web UI has a standalone **Restart device** button; saving settings also restarts the device.
-Theme setting applies to both web UI and LCD. Dark mode is default; Light mode uses a high-contrast light palette. Changing it requires Save changes & restart.
+Screensaver defaults to a digital clock with large HH:MM, seconds, date, and partial updates each second. The screensaver also shows laptop CPU, RAM, and average GPU usage when bridge telemetry is available. When Digital clock is selected, `Clock style` offers Modern large digits, Seven-segment LED, Terminal/system, and Split-flap retro. Settings can also switch to the Dasai Mochi face gallery with 24 expressions, or `Mochi faces + time/date`, which places HH:MM and laptop CPU/RAM/GPU status below the animated face. Screensavers no longer show `TAP TO WAKE`. Set idle timeout to `0` to disable screensaver.
+Bitcoin price uses CoinGecko's free public endpoint without an API key. For USD, firmware falls back to Binance public market data if CoinGecko fails. `/api/status` reports BTC and YouTube validity, counts, errors, `screensaver_mode`, `clock_style`, `theme`, laptop CPU/RAM/GPU telemetry, and `last_error` for diagnosis. YouTube requests use the official `youtube.googleapis.com` host and HTTP/1.0 to avoid chunked-response parser failures on ESP32. The web UI has a standalone **Restart device** button; saving settings also restarts the device.
 
 ## Build and upload
 
@@ -66,7 +65,7 @@ Use the device IP instead of the mDNS name if Windows cannot resolve `.local`. C
 
 ## Optional companion bridge
 
-`tools/deskbot_bridge.py` sends PC telemetry to the ESP32 using only Python's standard library:
+`tools/deskbot_bridge.py` sends PC telemetry to the ESP32 using only Python's standard library. On Windows it reports CPU, RAM, and the average `engtype_3D` GPU engine usage; on Linux it uses `nvidia-smi` when available. The main dashboard adds a compact `PC` row; the remote detail page keeps the complete PC/AI/room view.
 
 ```bash
 python tools/deskbot_bridge.py --device http://<device-ip> --token <bridge-token> --interval 10
