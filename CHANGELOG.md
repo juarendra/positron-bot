@@ -34,6 +34,9 @@
 - Fixed WeAct ST7735 color polarity by disabling panel inversion; Dark Mode was saved correctly but the inverted panel made the LCD background appear white.
 - Bumped firmware version to `0.4.1`.
 - Evidence: pending PlatformIO build, OTA, and physical LCD color verification for firmware `0.4.1`.
+- Removed the `DESKBOT / CLOCK` header from the digital clock screensaver to keep the time display clean.
+- Bumped firmware version to `0.4.2`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,328,431 / 1,572,864 bytes (84.5% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.2` returned `SUCCESS`; device `/api/status` returned firmware `0.4.2`, `screensaver_mode:"clock"`, `clock_style:"segment"`, and `theme:"dark"`.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

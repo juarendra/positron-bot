@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.4.1";
+constexpr char FIRMWARE_VERSION[] = "0.4.2";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -1349,9 +1349,6 @@ void drawDigitalClockScreensaver(bool fullFrame) {
   if (fullFrame || !screensaverCanvasDrawn) {
     lcd.fillScreen(bg);
     lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
-    lcd.setTextSize(1);
-    lcd.setTextColor(white, bg);
-    lcd.drawString("DESKBOT / CLOCK", 8, 7);
     screensaverCanvasDrawn = true;
   } else {
     lcd.fillRect(8, 25, 144, 88, bg);
