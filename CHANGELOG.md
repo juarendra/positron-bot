@@ -27,6 +27,7 @@
 - Added `Mochi faces + time/date` screensaver option; animated face remains visible with HH:MM and date below, and `TAP TO WAKE` is removed from all screensavers.
 - Bumped firmware version to `0.3.9`.
 - Evidence: both PlatformIO environments built `SUCCESS` at 1,323,759 / 1,572,864 bytes (84.2% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.4` returned `SUCCESS`; device `/api/status` returned firmware `0.3.9`; live UI rendered `Mochi faces + time/date`, with no `TAP TO WAKE` text and zero unresolved placeholders.
+- Documented stable `deskbot-display.local` web access after DHCP changed the device address from `192.168.1.4` to `192.168.1.2`; live hostname/API checks confirmed Wi-Fi connected.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

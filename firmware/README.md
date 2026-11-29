@@ -51,7 +51,7 @@ pio device monitor
 ```
 `partitions.csv` reserves two 1.5 MB OTA application slots; the first flash after this change must be done over USB.
 
-If no Wi-Fi is configured, the display shows setup instructions. Connect to the `DeskBot-XXXX` access point with password `deskbot-setup`, then open `http://192.168.4.1/`. After saving, open the device IP shown on the serial monitor for later changes.
+If no Wi-Fi is configured, the display shows setup instructions. Connect to the `DeskBot-XXXX` access point with password `deskbot-setup`, then open `http://192.168.4.1/`. After Wi-Fi setup, use `http://deskbot-display.local/` for the web UI; the DHCP IP may change after restart. The current IP is also shown on the serial monitor and `/api/status`.
 USB recovery provisioning: open the serial port at `115200` and send `WIFI <ssid> <password>`. The firmware saves both values to NVS and restarts. Do not paste credentials into source files or commit history.
 ## Network OTA
 
