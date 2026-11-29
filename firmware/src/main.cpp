@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.5.0";
+constexpr char FIRMWARE_VERSION[] = "0.5.1";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -1349,9 +1349,10 @@ void drawSegmentClock(const String &timeText, const String &secondText, const St
   const int16_t y = 34;
   const int16_t positions[] = {8, 37, 81, 110};
   if (timeChanged) {
+    const char digits[] = {timeText[0], timeText[1], timeText[3], timeText[4]};
     for (uint8_t i = 0; i < 4; ++i) {
       drawSevenSegmentDigit(positions[i], y, digitWidth, digitHeight, thickness,
-                            timeText[i], cyan, off);
+                            digits[i], cyan, off);
     }
     lcd.fillCircle(71, 50, 3, white);
     lcd.fillCircle(71, 65, 3, white);
@@ -1407,13 +1408,14 @@ void drawFlipClock(const String &timeText, const String &secondText, const Strin
   const uint16_t card = color(20, 38, 52);
   const int16_t positions[] = {8, 38, 88, 118};
   if (timeChanged) {
+    const char digits[] = {timeText[0], timeText[1], timeText[3], timeText[4]};
     for (uint8_t i = 0; i < 4; ++i) {
       lcd.fillRoundRect(positions[i], 34, 30, 44, 4, card);
       lcd.drawRoundRect(positions[i], 34, 30, 44, 4, line);
       lcd.drawLine(positions[i] + 1, 56, positions[i] + 28, 56, line);
       lcd.setTextColor(amber, card);
       lcd.setTextSize(3);
-      lcd.drawString(String(timeText[i]), positions[i] + 7, 44);
+      lcd.drawString(String(digits[i]), positions[i] + 7, 44);
     }
     lcd.fillCircle(76, 49, 3, white);
     lcd.fillCircle(76, 64, 3, white);

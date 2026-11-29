@@ -45,6 +45,9 @@
 - Added clock screensaver laptop status (`CPU`, `RAM`, `GPU`) with cache-aware partial redraw; telemetry no longer resets the user idle timer.
 - Bumped firmware version to `0.5.0`.
 - Evidence: `python -m py_compile tools/deskbot_bridge.py` passed; bridge smoke sent CPU `31.0%`, RAM `89.4%`, GPU `0.1%`; both PlatformIO environments built `SUCCESS` at 1,330,883 / 1,572,864 bytes (84.6% flash) and 58,176 / 327,680 bytes (17.8% RAM); OTA upload to `192.168.1.2` returned `SUCCESS`; device `/api/status` returned firmware `0.5.0`, `remote_valid:true`, `pc_gpu_valid:true`, and the expected CPU/RAM/GPU fields.
+- Fixed seven-segment and split-flap clock digit indexing so `HH:MM` renders minute tens from index `3` and minute units from index `4`, not the colon at index `2`.
+- Bumped firmware version to `0.5.1`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,331,019 / 1,572,864 bytes (84.6% flash) and 58,176 / 327,680 bytes (17.8% RAM); OTA upload to `192.168.1.2` returned `SUCCESS`; device `/api/status` returned firmware `0.5.1`, `screensaver_mode:"clock"`, `clock_style:"segment"`, and `theme:"dark"`.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.
