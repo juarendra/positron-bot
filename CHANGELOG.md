@@ -48,6 +48,10 @@
 - Fixed seven-segment and split-flap clock digit indexing so `HH:MM` renders minute tens from index `3` and minute units from index `4`, not the colon at index `2`.
 - Bumped firmware version to `0.5.1`.
 - Evidence: both PlatformIO environments built `SUCCESS` at 1,331,019 / 1,572,864 bytes (84.6% flash) and 58,176 / 327,680 bytes (17.8% RAM); OTA upload to `192.168.1.2` returned `SUCCESS`; device `/api/status` returned firmware `0.5.1`, `screensaver_mode:"clock"`, `clock_style:"segment"`, and `theme:"dark"`.
+- Added Web UI OTA upload at `/ota` with `.bin` validation, inactive-slot writes, automatic restart after validation, and optional `X-DeskBot-OTA-Password` enforcement when an OTA password is configured.
+- Added Web UI firmware upload form and status handling.
+- Bumped firmware version to `0.5.2`.
+- Evidence: both PlatformIO environments built `SUCCESS` at 1,334,431 / 1,572,864 bytes (84.8% flash) and 58,192 / 327,680 bytes (17.8% RAM); initial OTA deployment to `192.168.1.2` returned `SUCCESS`; browser upload from the live Web UI returned `Firmware accepted. DeskBot is restarting.` and the device returned with firmware `0.5.2`, Wi-Fi connected, and Dark Mode; invalid `.txt` upload returned HTTP 400 without reboot.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.

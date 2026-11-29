@@ -62,6 +62,7 @@ pio run -e esp32dev-ota -t upload --upload-port deskbot-display.local
 ```
 
 Use the device IP instead of the mDNS name if Windows cannot resolve `.local`. Configure an OTA password in the settings page before using OTA on a shared network. Keep one USB recovery path available.
+Web UI OTA is available under `firmware OTA` on the settings page. Upload matching `.bin` firmware; if an OTA password is configured, enter it in the upload form. The device validates the image, writes the inactive OTA slot, and restarts only after validation succeeds.
 
 ## Optional companion bridge
 

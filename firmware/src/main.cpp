@@ -6,14 +6,14 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include <time.h>
+#include <Update.h>
 
 #include "display.h"
 #include "web_page.h"
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.5.1";
+constexpr char FIRMWARE_VERSION[] = "0.5.2";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -145,6 +145,9 @@ String renderedClockSecond;
 String renderedClockDate;
 uint8_t renderedClockStyle = 255;
 String renderedClockRemote;
+bool webOtaUploadStarted = false;
+bool webOtaUploadComplete = false;
+String webOtaUploadError;
 
 
 void drawRobotEyes(bool fullFrame, bool showClock);
@@ -1657,6 +1660,72 @@ void handleRestart() {
   delay(300);
   ESP.restart();
 }
+bool webOtaAuthorized() {
+  return config.otaPassword.isEmpty() ||
+         (server.hasHeader("X-DeskBot-OTA-Password") &&
+          server.header("X-DeskBot-OTA-Password") == config.otaPassword);
+}
+
+void handleOtaUpload() {
+  HTTPUpload &upload = server.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    webOtaUploadStarted = false;
+    webOtaUploadComplete = false;
+    webOtaUploadError = "";
+    if (!webOtaAuthorized()) {
+      webOtaUploadError = "OTA password rejected";
+      return;
+    }
+    String filename = upload.filename;
+    filename.toLowerCase();
+    if (!filename.endsWith(".bin")) {
+      webOtaUploadError = "Only .bin firmware files are accepted";
+      return;
+    }
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      Update.printError(Serial);
+      webOtaUploadError = "Not enough OTA partition space";
+      return;
+    }
+    webOtaUploadStarted = true;
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!webOtaUploadStarted || !webOtaUploadError.isEmpty()) return;
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      Update.printError(Serial);
+      Update.abort();
+      webOtaUploadStarted = false;
+      webOtaUploadError = "Firmware write failed";
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (!webOtaUploadStarted || !webOtaUploadError.isEmpty()) return;
+    if (!Update.end(true)) {
+      Update.printError(Serial);
+      webOtaUploadError = "Firmware validation failed";
+      return;
+    }
+    webOtaUploadStarted = false;
+    webOtaUploadComplete = true;
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (webOtaUploadStarted) Update.abort();
+    webOtaUploadStarted = false;
+    webOtaUploadError = "Firmware upload aborted";
+  }
+}
+
+void handleOtaComplete() {
+  if (!webOtaUploadError.isEmpty()) {
+    const int status = webOtaUploadError == "OTA password rejected" ? 403 : 400;
+    server.send(status, "text/plain; charset=utf-8", webOtaUploadError);
+    return;
+  }
+  if (!webOtaUploadComplete) {
+    server.send(400, "text/plain; charset=utf-8", "Firmware upload incomplete");
+    return;
+  }
+  server.send(200, "text/plain; charset=utf-8", "Firmware accepted. DeskBot is restarting.");
+  delay(500);
+  ESP.restart();
+}
 
 void handleStatus() {
   String json = "{\"version\":\"" + String(FIRMWARE_VERSION) +
@@ -1693,9 +1762,10 @@ void setupRoutes() {
   server.on("/", HTTP_GET, handleSettings);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/restart", HTTP_POST, handleRestart);
+  server.on("/ota", HTTP_POST, handleOtaComplete, handleOtaUpload);
   server.on("/api/status", HTTP_GET, handleStatus);
-  const char *headerKeys[] = {"X-DeskBot-Token"};
-  server.collectHeaders(headerKeys, 1);
+  const char *headerKeys[] = {"X-DeskBot-Token", "X-DeskBot-OTA-Password"};
+  server.collectHeaders(headerKeys, 2);
   server.on("/api/telemetry", HTTP_POST, handleTelemetry);
   server.on("/api/notify", HTTP_POST, handleTelemetry);
   server.onNotFound([]() { server.sendHeader("Location", "/"); server.send(302, "text/plain", "redirect"); });

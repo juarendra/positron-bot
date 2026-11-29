@@ -130,9 +130,41 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
 
       <div class="actions"><button type="submit">Save changes &amp; restart</button><button id="restart" class="secondary" type="button" onclick="restartDevice()">Restart device</button></div>
     </form>
+    <form method="post" action="/ota" enctype="multipart/form-data" id="ota-form" onsubmit="uploadFirmware(event)">
+      <fieldset>
+        <legend>firmware OTA</legend>
+        <div class="grid">
+          <label>Firmware binary<input type="file" name="firmware" accept=".bin" required></label>
+          <label>OTA upload password<input type="password" name="ota_upload_password" autocomplete="off" placeholder="required if OTA password is saved"></label>
+        </div>
+        <div class="actions"><button type="submit" id="ota-upload">Upload firmware OTA</button><span id="ota-status" class="hint">Upload matching firmware.bin; DeskBot restarts after validation.</span></div>
+        <p class="warning">Web OTA runs over HTTP on the LAN. Set an OTA password before exposing DeskBot to an untrusted network.</p>
+      </fieldset>
+    </form>
     <footer>DeskBot firmware · {{AP_SSID}} · configuration stays on device</footer>
   </main>
   <script>
+    async function uploadFirmware(event){
+      event.preventDefault();
+      const form=event.target;
+      const button=document.getElementById('ota-upload');
+      const status=document.getElementById('ota-status');
+      button.disabled=true;
+      button.textContent='Uploading…';
+      status.textContent='Writing firmware to OTA partition…';
+      try{
+        const response=await fetch('/ota',{
+          method:'POST',
+          headers:{'X-DeskBot-OTA-Password':form.elements.ota_upload_password.value},
+          body:new FormData(form)
+        });
+        status.textContent=await response.text();
+        if(response.ok) button.textContent='Restarting…';
+        else {button.disabled=false;button.textContent='Upload firmware OTA';}
+      }catch(error){
+        status.textContent='Upload submitted; check DeskBot status after restart.';
+      }
+    }
     function toggleClockStyle(){
       const mode=document.querySelector('[name=screensaver_mode]').value;
       document.getElementById('clock-style-control').style.display=mode==='clock'?'grid':'none';
