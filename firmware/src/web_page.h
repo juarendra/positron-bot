@@ -103,9 +103,10 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
           <label>Focus break minutes<input type="number" min="1" max="60" name="focus_break" value="{{FOCUS_BREAK}}" required></label>
           <label>Idle timeout seconds<input type="number" min="0" max="3600" name="screensaver_seconds" value="{{SCREENSAVER_SECONDS}}" required></label>
           <label>Screensaver mode<select name="screensaver_mode"><option value="clock" {{SCREEN_MODE_CLOCK}}>Digital clock</option><option value="eyes" {{SCREEN_MODE_EYES}}>Dasai Mochi face gallery</option><option value="mochi_clock" {{SCREEN_MODE_MOCHI_CLOCK}}>Mochi faces + time/date</option></select></label>
+          <label id="clock-style-control">Clock style<select name="clock_style"><option value="modern" {{CLOCK_STYLE_MODERN}}>Modern large digits</option><option value="segment" {{CLOCK_STYLE_SEGMENT}}>Seven-segment LED</option><option value="terminal" {{CLOCK_STYLE_TERMINAL}}>Terminal / system</option><option value="flip" {{CLOCK_STYLE_FLIP}}>Split-flap retro</option></select></label>
           <label>Theme<select name="theme"><option value="dark" {{THEME_DARK}}>Dark mode</option><option value="light" {{THEME_LIGHT}}>Light mode</option></select></label>
         </div>
-        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Mochi gallery cycles 24 faces; Mochi + time/date adds clock below and removes wake hint. Theme applies to web UI and LCD after restart. Set idle timeout to 0 to disable screensaver.</p>
+        <p class="hint">Page code: 0 home, 1 BTC, 2 YouTube, 3 OpenAI, 4 weather, 5 system, 6 focus, 7 desk pet, 8 remote, 9 notice. TTP223 tap advances; hold on Focus starts/stops timer. Digital clock styles: modern, seven-segment LED, terminal, or split-flap retro. Mochi gallery cycles 24 faces; Mochi + time/date adds clock below and removes wake hint. Theme applies to web UI and LCD after restart. Set idle timeout to 0 to disable screensaver.</p>
       </fieldset>
       <fieldset>
         <legend>dashboard rows</legend>
@@ -132,6 +133,12 @@ static const char SETTINGS_HTML[] PROGMEM = R"HTML(
     <footer>DeskBot firmware · {{AP_SSID}} · configuration stays on device</footer>
   </main>
   <script>
+    function toggleClockStyle(){
+      const mode=document.querySelector('[name=screensaver_mode]').value;
+      document.getElementById('clock-style-control').style.display=mode==='clock'?'grid':'none';
+    }
+    document.querySelector('[name=screensaver_mode]').addEventListener('change',toggleClockStyle);
+    toggleClockStyle();
     function locate(){
       const out=document.getElementById('geo');
       if(!navigator.geolocation){out.textContent='Browser tidak mendukung geolocation.';return;}

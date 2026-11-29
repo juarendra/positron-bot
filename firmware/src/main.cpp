@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.9";
+constexpr char FIRMWARE_VERSION[] = "0.4.0";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -24,6 +24,11 @@ constexpr uint8_t PAGE_COUNT = 10;
 constexpr uint8_t SCREENSAVER_EYES = 0;
 constexpr uint8_t SCREENSAVER_CLOCK = 1;
 constexpr uint8_t SCREENSAVER_MOCHI_CLOCK = 2;
+constexpr uint8_t CLOCK_STYLE_MODERN = 0;
+constexpr uint8_t CLOCK_STYLE_SEGMENT = 1;
+constexpr uint8_t CLOCK_STYLE_TERMINAL = 2;
+constexpr uint8_t CLOCK_STYLE_FLIP = 3;
+constexpr uint8_t CLOCK_STYLE_MAX = CLOCK_STYLE_FLIP;
 constexpr uint32_t MOCHI_FACE_MS = 2800;
 constexpr uint8_t MOCHI_FACE_COUNT = 24;
 
@@ -55,6 +60,7 @@ struct Config {
   bool showNotice = true;
   uint16_t screensaverSeconds = 60;
   uint8_t screensaverMode = SCREENSAVER_CLOCK;
+  uint8_t clockStyle = CLOCK_STYLE_MODERN;
   bool showScreensaver = true;
   bool darkMode = true;
 };
@@ -172,6 +178,14 @@ String htmlEscape(const String &input) {
 String checked(bool value) {
   return value ? "checked" : "";
 }
+const char *clockStyleName() {
+  switch (config.clockStyle) {
+    case CLOCK_STYLE_SEGMENT: return "segment";
+    case CLOCK_STYLE_TERMINAL: return "terminal";
+    case CLOCK_STYLE_FLIP: return "flip";
+    default: return "modern";
+  }
+}
 
 void normalizeConfig() {
   config.currency.toLowerCase();
@@ -190,6 +204,7 @@ void normalizeConfig() {
   if (config.focusBreakMinutes < 1 || config.focusBreakMinutes > 60) config.focusBreakMinutes = 5;
   if (config.screensaverSeconds > 3600) config.screensaverSeconds = 60;
   if (config.screensaverMode > SCREENSAVER_MOCHI_CLOCK) config.screensaverMode = SCREENSAVER_CLOCK;
+  if (config.clockStyle > CLOCK_STYLE_MAX) config.clockStyle = CLOCK_STYLE_MODERN;
   String cleaned;
   bool seen[PAGE_COUNT] = {};
   for (size_t i = 0; i < config.pageOrder.length(); ++i) {
@@ -233,6 +248,7 @@ void loadConfig() {
   config.showNotice = prefs.getBool("show_notice", true);
   config.screensaverSeconds = prefs.getUShort("screen_secs", 60);
   config.screensaverMode = prefs.getUChar("screen_mode", SCREENSAVER_CLOCK);
+  config.clockStyle = prefs.getUChar("clock_style", CLOCK_STYLE_MODERN);
   config.showScreensaver = prefs.getBool("screensaver", true);
   config.darkMode = prefs.getBool("dark_mode", true);
   prefs.end();
@@ -269,6 +285,7 @@ void saveConfig() {
   prefs.putBool("show_notice", config.showNotice);
   prefs.putUShort("screen_secs", config.screensaverSeconds);
   prefs.putUChar("screen_mode", config.screensaverMode);
+  prefs.putUChar("clock_style", config.clockStyle);
   prefs.putBool("screensaver", config.showScreensaver);
   prefs.putBool("dark_mode", config.darkMode);
   prefs.end();
@@ -1211,11 +1228,107 @@ void drawRobotEyes(bool fullFrame, bool showClock) {
   }
 }
 
+void drawSegmentBar(int16_t x, int16_t y, int16_t width, int16_t height,
+                    bool active, uint16_t on, uint16_t off) {
+  lcd.fillRoundRect(x, y, width, height, min(4, height / 2), active ? on : off);
+}
+
+void drawSevenSegmentDigit(int16_t x, int16_t y, int16_t width, int16_t height,
+                           int16_t thickness, char digit, uint16_t on, uint16_t off) {
+  static const uint8_t masks[] = {
+      0x3f, 0x06, 0x5b, 0x4f, 0x66,
+      0x6d, 0x7d, 0x07, 0x7f, 0x6f
+  };
+  const uint8_t mask = digit >= '0' && digit <= '9' ? masks[digit - '0'] : 0;
+  const int16_t middle = y + height / 2 - thickness / 2;
+  const int16_t verticalHeight = height / 2 - thickness;
+  drawSegmentBar(x + thickness / 2, y, width - thickness, thickness, mask & 0x01, on, off);
+  drawSegmentBar(x + width - thickness, y + thickness / 2, thickness, verticalHeight, mask & 0x02, on, off);
+  drawSegmentBar(x + width - thickness, middle + thickness / 2, thickness, verticalHeight, mask & 0x04, on, off);
+  drawSegmentBar(x + thickness / 2, y + height - thickness, width - thickness, thickness, mask & 0x08, on, off);
+  drawSegmentBar(x, middle + thickness / 2, thickness, verticalHeight, mask & 0x10, on, off);
+  drawSegmentBar(x, y + thickness / 2, thickness, verticalHeight, mask & 0x20, on, off);
+  drawSegmentBar(x + thickness / 2, middle, width - thickness, thickness, mask & 0x40, on, off);
+}
+
+void drawClockDate(const String &dateText, uint16_t colorValue, uint16_t bg, int16_t x, int16_t y) {
+  lcd.setTextSize(1);
+  lcd.setTextColor(colorValue, bg);
+  lcd.drawString(dateText, x, y);
+}
+
+void drawModernClock(const String &timeText, const String &secondText, const String &dateText,
+                    uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted) {
+  lcd.setTextColor(cyan, bg);
+  lcd.setTextSize(4);
+  lcd.drawString(timeText, 20, 34);
+  lcd.setTextColor(white, bg);
+  lcd.setTextSize(2);
+  lcd.drawString(":" + secondText, 119, 82);
+  drawClockDate(dateText, muted, bg, 49, 91);
+}
+
+void drawSegmentClock(const String &timeText, const String &secondText, const String &dateText,
+                      uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted) {
+  const uint16_t off = color(18, 31, 44);
+  const int16_t digitWidth = 24;
+  const int16_t digitHeight = 42;
+  const int16_t thickness = 5;
+  const int16_t y = 34;
+  const int16_t positions[] = {8, 37, 81, 110};
+  for (uint8_t i = 0; i < 4; ++i) {
+    drawSevenSegmentDigit(positions[i], y, digitWidth, digitHeight, thickness,
+                          timeText[i], cyan, off);
+  }
+  lcd.fillCircle(71, 50, 3, white);
+  lcd.fillCircle(71, 65, 3, white);
+  lcd.setTextSize(1);
+  lcd.setTextColor(white, bg);
+  lcd.drawString("SEC " + secondText, 61, 82);
+  drawClockDate(dateText, muted, bg, 49, 99);
+}
+
+void drawTerminalClock(const String &timeText, const String &secondText, const String &dateText,
+                       uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted, uint16_t line) {
+  lcd.drawRect(12, 30, 136, 67, line);
+  lcd.setTextSize(1);
+  lcd.setTextColor(muted, bg);
+  lcd.drawString("deskbot@local:~$ clock", 18, 36);
+  lcd.setTextColor(cyan, bg);
+  lcd.setTextSize(2);
+  lcd.drawString(timeText + ":" + secondText, 32, 51);
+  lcd.setTextSize(1);
+  lcd.setTextColor(white, bg);
+  lcd.drawString("> local time", 25, 78);
+  drawClockDate(dateText, muted, bg, 49, 105);
+}
+
+void drawFlipClock(const String &timeText, const String &secondText, const String &dateText,
+                   uint16_t bg, uint16_t amber, uint16_t white, uint16_t muted, uint16_t line) {
+  const uint16_t card = color(20, 38, 52);
+  const int16_t positions[] = {8, 38, 88, 118};
+  for (uint8_t i = 0; i < 4; ++i) {
+    lcd.fillRoundRect(positions[i], 34, 30, 44, 4, card);
+    lcd.drawRoundRect(positions[i], 34, 30, 44, 4, line);
+    lcd.drawLine(positions[i] + 1, 56, positions[i] + 28, 56, line);
+    lcd.setTextColor(amber, card);
+    lcd.setTextSize(3);
+    lcd.drawString(String(timeText[i]), positions[i] + 7, 44);
+  }
+  lcd.fillCircle(76, 49, 3, white);
+  lcd.fillCircle(76, 64, 3, white);
+  lcd.setTextSize(1);
+  lcd.setTextColor(muted, bg);
+  lcd.drawString("SECONDS " + secondText, 52, 86);
+  drawClockDate(dateText, white, bg, 49, 101);
+}
+
 void drawDigitalClockScreensaver(bool fullFrame) {
   const uint16_t bg = color(7, 13, 24);
   const uint16_t cyan = color(82, 225, 208);
   const uint16_t white = color(234, 244, 255);
   const uint16_t muted = color(140, 164, 184);
+  const uint16_t amber = color(247, 189, 85);
   const uint16_t line = color(30, 58, 79);
   String timeText = "--:--";
   String secondText = "--";
@@ -1239,21 +1352,25 @@ void drawDigitalClockScreensaver(bool fullFrame) {
     lcd.setTextSize(1);
     lcd.setTextColor(white, bg);
     lcd.drawString("DESKBOT / CLOCK", 8, 7);
-
     screensaverCanvasDrawn = true;
   } else {
-    lcd.fillRect(8, 25, 144, 68, bg);
+    lcd.fillRect(8, 25, 144, 88, bg);
   }
 
-  lcd.setTextColor(cyan, bg);
-  lcd.setTextSize(4);
-  lcd.drawString(timeText, 20, 34);
-  lcd.setTextColor(white, bg);
-  lcd.setTextSize(2);
-  lcd.drawString(":" + secondText, 119, 82);
-  lcd.setTextSize(1);
-  lcd.setTextColor(muted, bg);
-  lcd.drawString(dateText, 49, 91);
+  switch (config.clockStyle) {
+    case CLOCK_STYLE_SEGMENT:
+      drawSegmentClock(timeText, secondText, dateText, bg, cyan, white, muted);
+      break;
+    case CLOCK_STYLE_TERMINAL:
+      drawTerminalClock(timeText, secondText, dateText, bg, cyan, white, muted, line);
+      break;
+    case CLOCK_STYLE_FLIP:
+      drawFlipClock(timeText, secondText, dateText, bg, amber, white, muted, line);
+      break;
+    default:
+      drawModernClock(timeText, secondText, dateText, bg, cyan, white, muted);
+      break;
+  }
 }
 
 void drawActivePage() {
@@ -1335,6 +1452,10 @@ String settingsPage() {
   page.replace("{{SCREEN_MODE_CLOCK}}", config.screensaverMode == SCREENSAVER_CLOCK ? "selected" : "");
   page.replace("{{SCREEN_MODE_EYES}}", config.screensaverMode == SCREENSAVER_EYES ? "selected" : "");
   page.replace("{{SCREEN_MODE_MOCHI_CLOCK}}", config.screensaverMode == SCREENSAVER_MOCHI_CLOCK ? "selected" : "");
+  page.replace("{{CLOCK_STYLE_MODERN}}", config.clockStyle == CLOCK_STYLE_MODERN ? "selected" : "");
+  page.replace("{{CLOCK_STYLE_SEGMENT}}", config.clockStyle == CLOCK_STYLE_SEGMENT ? "selected" : "");
+  page.replace("{{CLOCK_STYLE_TERMINAL}}", config.clockStyle == CLOCK_STYLE_TERMINAL ? "selected" : "");
+  page.replace("{{CLOCK_STYLE_FLIP}}", config.clockStyle == CLOCK_STYLE_FLIP ? "selected" : "");
   page.replace("{{THEME_DARK}}", config.darkMode ? "selected" : "");
   page.replace("{{THEME_LIGHT}}", config.darkMode ? "" : "selected");
   page.replace("{{THEME_CLASS}}", config.darkMode ? "" : "light");
@@ -1382,6 +1503,12 @@ void handleSave() {
     config.screensaverMode = mode == "eyes" ? SCREENSAVER_EYES :
                              mode == "mochi_clock" ? SCREENSAVER_MOCHI_CLOCK : SCREENSAVER_CLOCK;
   }
+  if (server.hasArg("clock_style")) {
+    const String style = server.arg("clock_style");
+    config.clockStyle = style == "segment" ? CLOCK_STYLE_SEGMENT :
+                        style == "terminal" ? CLOCK_STYLE_TERMINAL :
+                        style == "flip" ? CLOCK_STYLE_FLIP : CLOCK_STYLE_MODERN;
+  }
   if (server.hasArg("theme")) config.darkMode = server.arg("theme") != "light";
   config.showBtc = server.hasArg("show_btc");
   config.showYoutube = server.hasArg("show_youtube");
@@ -1419,6 +1546,7 @@ void handleStatus() {
                 ",\"currency\":\"" + config.currency + "\"" +
                 ",\"screensaver_mode\":\"" + String(config.screensaverMode == SCREENSAVER_CLOCK ? "clock" :
                     config.screensaverMode == SCREENSAVER_MOCHI_CLOCK ? "mochi_clock" : "eyes") + "\"" +
+                ",\"clock_style\":\"" + String(clockStyleName()) + "\"" +
                 ",\"theme\":\"" + String(config.darkMode ? "dark" : "light") + "\"" +
                 ",\"youtube_valid\":" + (metrics.youtubeValid ? "true" : "false") +
                 ",\"youtube_subscribers\":" + String(metrics.youtubeSubscribers) +
