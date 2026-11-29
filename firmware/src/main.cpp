@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.4.2";
+constexpr char FIRMWARE_VERSION[] = "0.4.3";
 constexpr char AP_PASSWORD[] = "deskbot-setup";
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr int TOUCH_PIN = 13;
@@ -137,6 +137,10 @@ bool screensaverActive = false;
 bool screensaverCanvasDrawn = false;
 int lastClockSecond = -1;
 bool wokeFromScreensaver = false;
+String renderedClockTime;
+String renderedClockSecond;
+String renderedClockDate;
+uint8_t renderedClockStyle = 255;
 
 
 void drawRobotEyes(bool fullFrame, bool showClock);
@@ -1258,69 +1262,105 @@ void drawClockDate(const String &dateText, uint16_t colorValue, uint16_t bg, int
 }
 
 void drawModernClock(const String &timeText, const String &secondText, const String &dateText,
-                    uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted) {
-  lcd.setTextColor(cyan, bg);
-  lcd.setTextSize(4);
-  lcd.drawString(timeText, 20, 34);
-  lcd.setTextColor(white, bg);
-  lcd.setTextSize(2);
-  lcd.drawString(":" + secondText, 119, 82);
-  drawClockDate(dateText, muted, bg, 49, 91);
+                    uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
+                    bool timeChanged, bool secondChanged, bool dateChanged) {
+  if (timeChanged) {
+    lcd.fillRect(16, 30, 112, 42, bg);
+    lcd.setTextColor(cyan, bg);
+    lcd.setTextSize(4);
+    lcd.drawString(timeText, 20, 34);
+  }
+  if (secondChanged) {
+    lcd.fillRect(115, 78, 43, 20, bg);
+    lcd.setTextColor(white, bg);
+    lcd.setTextSize(2);
+    lcd.drawString(":" + secondText, 119, 82);
+  }
+  if (dateChanged) {
+    lcd.fillRect(45, 89, 70, 12, bg);
+    drawClockDate(dateText, muted, bg, 49, 91);
+  }
 }
 
 void drawSegmentClock(const String &timeText, const String &secondText, const String &dateText,
-                      uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted) {
+                      uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted,
+                      bool timeChanged, bool secondChanged, bool dateChanged) {
   const uint16_t off = color(18, 31, 44);
   const int16_t digitWidth = 24;
   const int16_t digitHeight = 42;
   const int16_t thickness = 5;
   const int16_t y = 34;
   const int16_t positions[] = {8, 37, 81, 110};
-  for (uint8_t i = 0; i < 4; ++i) {
-    drawSevenSegmentDigit(positions[i], y, digitWidth, digitHeight, thickness,
-                          timeText[i], cyan, off);
+  if (timeChanged) {
+    for (uint8_t i = 0; i < 4; ++i) {
+      drawSevenSegmentDigit(positions[i], y, digitWidth, digitHeight, thickness,
+                            timeText[i], cyan, off);
+    }
+    lcd.fillCircle(71, 50, 3, white);
+    lcd.fillCircle(71, 65, 3, white);
   }
-  lcd.fillCircle(71, 50, 3, white);
-  lcd.fillCircle(71, 65, 3, white);
-  lcd.setTextSize(1);
-  lcd.setTextColor(white, bg);
-  lcd.drawString("SEC " + secondText, 61, 82);
-  drawClockDate(dateText, muted, bg, 49, 99);
+  if (secondChanged) {
+    lcd.fillRect(56, 79, 54, 15, bg);
+    lcd.setTextSize(1);
+    lcd.setTextColor(white, bg);
+    lcd.drawString("SEC " + secondText, 61, 82);
+  }
+  if (dateChanged) {
+    lcd.fillRect(45, 96, 75, 12, bg);
+    drawClockDate(dateText, muted, bg, 49, 99);
+  }
 }
 
 void drawTerminalClock(const String &timeText, const String &secondText, const String &dateText,
-                       uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted, uint16_t line) {
-  lcd.drawRect(12, 30, 136, 67, line);
-  lcd.setTextSize(1);
-  lcd.setTextColor(muted, bg);
-  lcd.drawString("deskbot@local:~$ clock", 18, 36);
-  lcd.setTextColor(cyan, bg);
-  lcd.setTextSize(2);
-  lcd.drawString(timeText + ":" + secondText, 32, 51);
-  lcd.setTextSize(1);
-  lcd.setTextColor(white, bg);
-  lcd.drawString("> local time", 25, 78);
-  drawClockDate(dateText, muted, bg, 49, 105);
+                       uint16_t bg, uint16_t cyan, uint16_t white, uint16_t muted, uint16_t line,
+                       bool frameChanged, bool timeChanged, bool dateChanged) {
+  if (frameChanged) {
+    lcd.drawRect(12, 30, 136, 67, line);
+    lcd.setTextSize(1);
+    lcd.setTextColor(muted, bg);
+    lcd.drawString("deskbot@local:~$ clock", 18, 36);
+    lcd.setTextColor(white, bg);
+    lcd.drawString("> local time", 25, 78);
+  }
+  if (timeChanged) {
+    lcd.fillRect(28, 48, 112, 21, bg);
+    lcd.setTextColor(cyan, bg);
+    lcd.setTextSize(2);
+    lcd.drawString(timeText + ":" + secondText, 32, 51);
+  }
+  if (dateChanged) {
+    lcd.fillRect(45, 103, 75, 12, bg);
+    drawClockDate(dateText, muted, bg, 49, 105);
+  }
 }
 
 void drawFlipClock(const String &timeText, const String &secondText, const String &dateText,
-                   uint16_t bg, uint16_t amber, uint16_t white, uint16_t muted, uint16_t line) {
+                   uint16_t bg, uint16_t amber, uint16_t white, uint16_t muted, uint16_t line,
+                   bool timeChanged, bool secondChanged, bool dateChanged) {
   const uint16_t card = color(20, 38, 52);
   const int16_t positions[] = {8, 38, 88, 118};
-  for (uint8_t i = 0; i < 4; ++i) {
-    lcd.fillRoundRect(positions[i], 34, 30, 44, 4, card);
-    lcd.drawRoundRect(positions[i], 34, 30, 44, 4, line);
-    lcd.drawLine(positions[i] + 1, 56, positions[i] + 28, 56, line);
-    lcd.setTextColor(amber, card);
-    lcd.setTextSize(3);
-    lcd.drawString(String(timeText[i]), positions[i] + 7, 44);
+  if (timeChanged) {
+    for (uint8_t i = 0; i < 4; ++i) {
+      lcd.fillRoundRect(positions[i], 34, 30, 44, 4, card);
+      lcd.drawRoundRect(positions[i], 34, 30, 44, 4, line);
+      lcd.drawLine(positions[i] + 1, 56, positions[i] + 28, 56, line);
+      lcd.setTextColor(amber, card);
+      lcd.setTextSize(3);
+      lcd.drawString(String(timeText[i]), positions[i] + 7, 44);
+    }
+    lcd.fillCircle(76, 49, 3, white);
+    lcd.fillCircle(76, 64, 3, white);
   }
-  lcd.fillCircle(76, 49, 3, white);
-  lcd.fillCircle(76, 64, 3, white);
-  lcd.setTextSize(1);
-  lcd.setTextColor(muted, bg);
-  lcd.drawString("SECONDS " + secondText, 52, 86);
-  drawClockDate(dateText, white, bg, 49, 101);
+  if (secondChanged) {
+    lcd.fillRect(48, 83, 65, 13, bg);
+    lcd.setTextSize(1);
+    lcd.setTextColor(muted, bg);
+    lcd.drawString("SECONDS " + secondText, 52, 86);
+  }
+  if (dateChanged) {
+    lcd.fillRect(47, 98, 70, 12, bg);
+    drawClockDate(dateText, white, bg, 49, 101);
+  }
 }
 
 void drawDigitalClockScreensaver(bool fullFrame) {
@@ -1346,28 +1386,40 @@ void drawDigitalClockScreensaver(bool fullFrame) {
     dateText = dateBuffer;
   }
 
-  if (fullFrame || !screensaverCanvasDrawn) {
+  const bool frameChanged = fullFrame || config.clockStyle != renderedClockStyle;
+  const bool timeChanged = frameChanged || timeText != renderedClockTime;
+  const bool secondChanged = frameChanged || secondText != renderedClockSecond;
+  const bool dateChanged = frameChanged || dateText != renderedClockDate;
+  if (fullFrame) {
     lcd.fillScreen(bg);
     lcd.drawRoundRect(3, 2, lcd.width() - 6, lcd.height() - 4, 8, line);
     screensaverCanvasDrawn = true;
-  } else {
+  } else if (frameChanged) {
     lcd.fillRect(8, 25, 144, 88, bg);
   }
 
   switch (config.clockStyle) {
     case CLOCK_STYLE_SEGMENT:
-      drawSegmentClock(timeText, secondText, dateText, bg, cyan, white, muted);
+      drawSegmentClock(timeText, secondText, dateText, bg, cyan, white, muted,
+                       timeChanged, secondChanged, dateChanged);
       break;
     case CLOCK_STYLE_TERMINAL:
-      drawTerminalClock(timeText, secondText, dateText, bg, cyan, white, muted, line);
+      drawTerminalClock(timeText, secondText, dateText, bg, cyan, white, muted, line,
+                        frameChanged, timeChanged, dateChanged);
       break;
     case CLOCK_STYLE_FLIP:
-      drawFlipClock(timeText, secondText, dateText, bg, amber, white, muted, line);
+      drawFlipClock(timeText, secondText, dateText, bg, amber, white, muted, line,
+                    timeChanged, secondChanged, dateChanged);
       break;
     default:
-      drawModernClock(timeText, secondText, dateText, bg, cyan, white, muted);
+      drawModernClock(timeText, secondText, dateText, bg, cyan, white, muted,
+                      timeChanged, secondChanged, dateChanged);
       break;
   }
+  renderedClockTime = timeText;
+  renderedClockSecond = secondText;
+  renderedClockDate = dateText;
+  renderedClockStyle = config.clockStyle;
 }
 
 void drawActivePage() {
