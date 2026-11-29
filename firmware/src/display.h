@@ -39,7 +39,8 @@ class Display : public lgfx::LGFX_Device {
     panelConfig.offset_rotation = 0;
     panelConfig.readable = false;
     // WeAct's 132x162 controller exposes a 128x160 window at this offset.
-    panelConfig.invert = true;
+    // WeAct panel uses normal color polarity; invert=true made dark pixels white.
+    panelConfig.invert = false;
     panelConfig.rgb_order = false;
     panel.config(panelConfig);
 

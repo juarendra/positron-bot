@@ -31,6 +31,9 @@
 - Added four selectable digital clock styles for the 160×128 LCD: modern large digits, seven-segment LED, terminal/system, and split-flap retro. Style persists in NVS and is available only when Digital clock screensaver is selected.
 - Bumped firmware version to `0.4.0`.
 - Evidence: both PlatformIO environments built `SUCCESS` at 1,328,495 / 1,572,864 bytes (84.5% flash) and 58,096 / 327,680 bytes (17.7% RAM); OTA upload to `192.168.1.2` returned `SUCCESS`; device `/api/status` returned firmware `0.4.0`, `screensaver_mode:"mochi_clock"`, and `clock_style:"modern"`; live UI exposed all four style options with zero unresolved placeholders.
+- Fixed WeAct ST7735 color polarity by disabling panel inversion; Dark Mode was saved correctly but the inverted panel made the LCD background appear white.
+- Bumped firmware version to `0.4.1`.
+- Evidence: pending PlatformIO build, OTA, and physical LCD color verification for firmware `0.4.1`.
 - Added `lcd-tester/` standalone ST7735 color and text test firmware for the supplied ESP32 pin mapping.
 - Replaced the LCD tester's LovyanGFX path with an Adafruit ST7735S software-SPI diagnostic and static active-low backlight to isolate driver/GPIO issues after the power-path hypothesis was disproven.
 - Changed diagnostic to a static white text screen after the user reported the intentional black test frame as a possible failure.
